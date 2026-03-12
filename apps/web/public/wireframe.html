@@ -1,0 +1,2243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>roam — full wireframe</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@300;400;500&family=Lora:ital,wght@0,400;1,400&display=swap" rel="stylesheet"/>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{background:#F5F3FA;font-family:'DM Mono',monospace;}
+  ::-webkit-scrollbar{width:0;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- ── LIVE MODE BOOTSTRAP ─────────────────────────────────────────────────
+     Runs before the Babel/React script. Defines window.__RL (live adapter
+     proxy) and helpers. All screen components call isLive() to gate.
+     mode=baseline → all helpers are no-ops; original behaviour is unchanged.
+─────────────────────────────────────────────────────────────────────────── -->
+<script>
+(function(){
+  var params = new URLSearchParams(window.location.search);
+  var mode = params.get("mode") === "live" ? "live" : "baseline";
+  window.__ROAM_MODE = mode;
+
+  // Accessor for the adapter injected by parent frame (App.tsx)
+  function live() { return window.parent && window.parent.__ROAM_LIVE__; }
+  function isLive() { return mode === "live" && !!live(); }
+
+  // ── formatters ────────────────────────────────────────────────────────────
+  function fmtDate(iso) {
+    if (!iso) return null;
+    try {
+      return new Date(iso).toLocaleString("en-US", {
+        weekday:"short", month:"short", day:"numeric",
+        hour:"numeric", minute:"2-digit"
+      });
+    } catch(e) { return iso; }
+  }
+  function fmtMonDay(iso) {
+    if (!iso) return { month:"—", day:"—" };
+    try {
+      var d = new Date(iso);
+      return {
+        month: d.toLocaleString("en-US",{month:"short"}).toUpperCase(),
+        day: d.getDate()
+      };
+    } catch(e) { return { month:"—", day:"—" }; }
+  }
+  function timeAgo(iso) {
+    if (!iso) return "";
+    try {
+      var diff = Date.now() - new Date(iso).getTime();
+      var m = Math.floor(diff / 60000);
+      if (m < 1) return "just now";
+      if (m < 60) return m + "m ago";
+      var h = Math.floor(m / 60);
+      if (h < 24) return h + "h ago";
+      return Math.floor(h / 24) + "d ago";
+    } catch(e) { return ""; }
+  }
+  function ideaEmoji(idea) {
+    if (!idea) return "◌";
+    var t = (idea.tags || []).join(" ").toLowerCase() + " " + (idea.title || "").toLowerCase();
+    if (/ramen|sushi|food|dinner|lunch|eat|restaurant|pizza|taco/.test(t)) return "🍜";
+    if (/museum|gallery|art|culture/.test(t)) return "🏛";
+    if (/climb|boulder|gym|fitness|hike|run/.test(t)) return "🧗";
+    if (/rooftop|bar|cocktail|drink/.test(t)) return "🍸";
+    if (/movie|film|cinema/.test(t)) return "🎬";
+    if (/concert|music|show/.test(t)) return "🎶";
+    if (/beach|outdoor|park/.test(t)) return "🌿";
+    return "◌";
+  }
+
+  // ── shared toast (minimal, no deps) ──────────────────────────────────────
+  function toast(msg, type) {
+    var el = document.createElement("div");
+    el.innerText = msg;
+    el.style.cssText = [
+      "position:fixed","bottom:80px","left:50%","transform:translateX(-50%)",
+      "background:" + (type === "error" ? "#C0506A" : "#4A4070"),
+      "color:white","padding:8px 18px","border-radius:20px",
+      "font-family:'DM Mono',monospace","font-size:10px","letter-spacing:1px",
+      "z-index:9999","pointer-events:none","opacity:0",
+      "transition:opacity .2s"
+    ].join(";");
+    document.body.appendChild(el);
+    requestAnimationFrame(function(){ el.style.opacity = "1"; });
+    setTimeout(function(){
+      el.style.opacity = "0";
+      setTimeout(function(){ el.parentNode && el.parentNode.removeChild(el); }, 300);
+    }, 2200);
+  }
+
+  // ── exposed bootstrap object ──────────────────────────────────────────────
+  window.__RL = {
+    isLive: isLive,
+    live: live,
+    fmt: { date: fmtDate, monDay: fmtMonDay, ago: timeAgo, emoji: ideaEmoji },
+    toast: toast,
+
+    // ── users ─────────────────────────────────────────────────────────────
+    getMe: function(cb) {
+      if (!isLive()) return;
+      live().users.me().then(cb).catch(function(e){ console.warn("getMe:", e); });
+    },
+    updateMe: function(body, cb) {
+      if (!isLive()) return;
+      live().users.update(body).then(function(u){ cb && cb(u); toast("profile saved"); }).catch(function(e){ toast(e.message, "error"); });
+    },
+
+    // ── ideas ─────────────────────────────────────────────────────────────
+    listIdeas: function(cb) {
+      if (!isLive()) return;
+      live().ideas.list().then(cb).catch(function(e){ console.warn("listIdeas:", e); cb([]); });
+    },
+    getIdea: function(id, cb) {
+      if (!isLive()) return;
+      live().ideas.get(id).then(cb).catch(function(e){ console.warn("getIdea:", e); });
+    },
+    createIdea: function(rawText, cb) {
+      if (!isLive()) return;
+      live().ideas.create({ raw_text: rawText }).then(function(idea){
+        cb && cb(idea);
+      }).catch(function(e){ toast(e.message, "error"); cb && cb(null); });
+    },
+    updateIdea: function(id, body, cb) {
+      if (!isLive()) return;
+      live().ideas.update(id, body).then(function(idea){ cb && cb(idea); }).catch(function(e){ toast(e.message, "error"); });
+    },
+    commandIdea: function(id, text, cb) {
+      if (!isLive()) return;
+      live().ideas.command(id, text).then(function(r){ cb && cb(r); }).catch(function(e){ toast(e.message, "error"); cb && cb(null); });
+    },
+
+    // ── invites ───────────────────────────────────────────────────────────
+    listInvites: function(ideaId, cb) {
+      if (!isLive()) return;
+      live().invites.list(ideaId).then(cb).catch(function(e){ console.warn("listInvites:", e); cb([]); });
+    },
+    addInvite: function(ideaId, identifier, cb) {
+      if (!isLive()) return;
+      live().invites.create(ideaId, { identifier: identifier, role: "collaborator" })
+        .then(function(inv){ toast("invite sent"); cb && cb(inv); })
+        .catch(function(e){ toast(e.message, "error"); });
+    },
+    removeInvite: function(ideaId, invId, cb) {
+      if (!isLive()) return;
+      live().invites.remove(ideaId, invId)
+        .then(function(){ toast("removed"); cb && cb(); })
+        .catch(function(e){ toast(e.message, "error"); });
+    },
+    updateInviteRole: function(ideaId, invId, role, cb) {
+      if (!isLive()) return;
+      live().invites.update(ideaId, invId, { role: role })
+        .then(function(inv){ cb && cb(inv); })
+        .catch(function(e){ toast(e.message, "error"); });
+    },
+
+    // ── schedule ──────────────────────────────────────────────────────────
+    getSlots: function(ideaId, pref, mins, cb) {
+      if (!isLive()) return;
+      live().schedule.getSlots(ideaId, pref || "any", mins || 120)
+        .then(function(r){ cb(r.slots || []); })
+        .catch(function(e){ toast(e.message, "error"); cb([]); });
+    },
+    bookSlot: function(ideaId, datetime, cb) {
+      if (!isLive()) return;
+      live().schedule.book(ideaId, datetime, true)
+        .then(function(r){ toast("time confirmed ✓"); cb && cb(r); })
+        .catch(function(e){ toast(e.message, "error"); });
+    },
+
+    // ── ingest ────────────────────────────────────────────────────────────
+    submitReel: function(url, cb) {
+      if (!isLive()) return;
+      live().ingest.submit(url)
+        .then(function(r){ cb && cb(r.job_id); })
+        .catch(function(e){ toast(e.message, "error"); cb && cb(null); });
+    },
+    pollJob: function(jobId, onProgress) {
+      if (!isLive()) return function(){};
+      return live().ingest.poll(jobId, onProgress);
+    },
+
+    // ── notifications ─────────────────────────────────────────────────────
+    listNotifications: function(cb) {
+      if (!isLive()) return;
+      live().notifications.list().then(cb).catch(function(e){ console.warn("listNotifs:", e); cb([]); });
+    },
+    markNotifRead: function(id, cb) {
+      if (!isLive()) return;
+      live().notifications.markRead(id).then(function(){ cb && cb(); }).catch(function(){});
+    },
+    markAllRead: function(cb) {
+      if (!isLive()) return;
+      live().notifications.markAllRead().then(function(){ cb && cb(); toast("all read"); }).catch(function(){});
+    },
+
+    // ── buckets ───────────────────────────────────────────────────────────
+    listBuckets: function(cb) {
+      if (!isLive()) return;
+      live().buckets.list().then(cb).catch(function(){ cb([]); });
+    },
+
+    // ── localStorage helpers ──────────────────────────────────────────────
+    setActiveIdeaId: function(id) { localStorage.setItem("roam_active_idea", id); },
+    getActiveIdeaId: function() { return localStorage.getItem("roam_active_idea"); },
+    setDefaultCollab: function(h) { localStorage.setItem("roam_default_collaborator", h); },
+    getDefaultCollab: function() { return localStorage.getItem("roam_default_collaborator") || ""; },
+  };
+})();
+</script>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ── safe accessor helpers ─────────────────────────────────────────────────
+const safeStr   = (v, fb="—") => (v != null && v !== "") ? String(v) : fb;
+const safeArr   = (v)          => Array.isArray(v) ? v : [];
+const safeGet   = (obj, path, fb=null) => {
+  try { return path.split(".").reduce((o,k)=>o[k], obj) ?? fb; } catch{ return fb; }
+};
+
+const c = {
+  bg:"#F5F3FA", surface:"rgba(255,255,255,0.96)",
+  lavender:"#DFDDF2", lavenderDeep:"#C9C5E8",
+  logan:"#ABA1C6", loganDeep:"#7B6FA8", loganDark:"#4A4070",
+  pink:"#FADCE4", pinkDeep:"#F2B8CB",
+  text:"#1E1A2E", textMid:"#6B6480", textMuted:"#A89FC0",
+  greenDot:"#72B97A", green:"#D4EDDA", greenDeep:"#4A9E54",
+  error:"#C0506A",
+};
+
+const css = `
+  .si{font-family:'DM Serif Display',serif;font-style:italic;}
+  .s{font-family:'DM Serif Display',serif;}
+  .mono{font-family:'DM Mono',monospace;}
+  .li{font-family:'Lora',serif;font-style:italic;}
+  @keyframes fu{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+  .fu{animation:fu .35s ease both}
+  .d1{animation-delay:.06s}.d2{animation-delay:.12s}.d3{animation-delay:.18s}
+  .d4{animation-delay:.24s}.d5{animation-delay:.30s}.d6{animation-delay:.36s}
+  @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+  .spin{animation:spin 1s linear infinite;display:inline-block;}
+  @keyframes pulse{0%,100%{opacity:.4}50%{opacity:.9}}
+  .sk{border-radius:8px;background:rgba(171,161,198,0.18);animation:pulse 1.4s ease-in-out infinite;}
+  .card{background:${c.surface};border:1px solid rgba(171,161,198,0.2);border-radius:16px;box-shadow:0 2px 18px rgba(74,64,112,0.07),0 1px 3px rgba(74,64,112,0.04);}
+  .pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:20px;font-family:'DM Mono',monospace;font-size:8px;letter-spacing:.8px;text-transform:uppercase;}
+  .tab-seg{flex:1;padding:7px 0;border:none;cursor:pointer;font-family:'DM Mono',monospace;font-size:8.5px;letter-spacing:1.5px;text-transform:uppercase;transition:all .2s;}
+  .btn-main{width:100%;padding:13px;background:linear-gradient(135deg,${c.loganDeep},${c.loganDark});color:white;border:none;border-radius:13px;font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2.5px;text-transform:uppercase;cursor:pointer;box-shadow:0 4px 18px rgba(74,64,112,0.25);transition:opacity .2s;}
+  .btn-main:disabled{opacity:.55;cursor:default;}
+  .btn-ghost{padding:10px 16px;background:none;border:1px solid rgba(171,161,198,0.35);border-radius:12px;cursor:pointer;font-family:'DM Mono',monospace;font-size:9px;color:${c.textMid};letter-spacing:1px;}
+  .btn-danger{padding:6px 12px;background:rgba(242,184,203,0.25);border:1px solid rgba(242,184,203,0.5);border-radius:8px;cursor:pointer;font-family:'DM Mono',monospace;font-size:8px;color:#C0506A;letter-spacing:1px;}
+  .btn-soft{padding:6px 12px;background:rgba(223,221,242,0.5);border:1px solid rgba(171,161,198,0.3);border-radius:8px;cursor:pointer;font-family:'DM Mono',monospace;font-size:8px;color:${c.loganDark};letter-spacing:1px;}
+  .btn-green{padding:13px;background:linear-gradient(135deg,${c.greenDot},${c.greenDeep});color:white;border:none;border-radius:13px;font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2.5px;text-transform:uppercase;cursor:pointer;box-shadow:0 4px 16px rgba(74,158,84,0.3);}
+  input::placeholder{color:${c.textMuted};}input:focus{outline:none;}textarea:focus{outline:none;}textarea::placeholder{color:${c.textMuted};}
+  .navbtn{background:none;border:none;cursor:pointer;font-family:'DM Mono',monospace;font-size:8px;letter-spacing:2px;text-transform:uppercase;padding-bottom:2px;transition:all .2s;}
+  .otp-box{width:38px;height:44px;text-align:center;background:${c.surface};border:1px solid rgba(171,161,198,0.35);border-radius:10px;font-family:'DM Serif Display',serif;font-size:18px;color:${c.loganDark};}
+  .otp-box:focus{border-color:${c.loganDeep};outline:none;}
+`;
+
+// ── Shared primitives ──────────────────────────────────────────────────────
+const DotGrid = ({op=0.28}) => (
+  <svg style={{position:"absolute",inset:0,width:"100%",height:"100%",opacity:op,pointerEvents:"none",zIndex:0}}>
+    <defs><pattern id="dp" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r=".8" fill={c.logan}/>
+    </pattern></defs>
+    <rect width="100%" height="100%" fill="url(#dp)"/>
+  </svg>
+);
+
+const Av = ({l,size=24,i=0}) => (
+  <div style={{width:size,height:size,borderRadius:"50%",background:`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`,border:"2px solid white",display:"flex",alignItems:"center",justifyContent:"center",marginLeft:i>0?-(size*.28):0,position:"relative",zIndex:10-i,fontSize:size*.38,color:"white",fontFamily:"'DM Mono',monospace",flexShrink:0}}>{l}</div>
+);
+
+const StatusBar = () => (
+  <div style={{padding:"16px 24px 6px",display:"flex",justifyContent:"space-between",alignItems:"center",position:"relative",zIndex:2}}>
+    <span className="mono" style={{fontSize:11,color:c.textMuted}}>9:41</span>
+    <div style={{display:"flex",gap:4,alignItems:"center"}}>
+      {[3,4,5].map((h,i)=><div key={i} style={{width:2.5,height:h*2,background:c.logan,borderRadius:2}}/>)}
+    </div>
+  </div>
+);
+
+const CommandBar = ({placeholder="drop an idea...",onTap,label="◌ plan something"}) => (
+  <div style={{padding:"8px 18px 12px",borderTop:`1px solid rgba(171,161,198,0.16)`,background:`rgba(245,243,250,0.96)`,backdropFilter:"blur(16px)",position:"relative",zIndex:3}}>
+    <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:6}}>{label}</div>
+    <div style={{display:"flex",gap:8,alignItems:"center",background:c.surface,border:`1px solid rgba(171,161,198,0.28)`,borderRadius:22,padding:"8px 10px 8px 16px",boxShadow:"0 2px 14px rgba(74,64,112,0.07)"}}>
+      <input readOnly placeholder={placeholder} onClick={onTap} style={{flex:1,background:"none",border:"none",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:12.5,color:c.textMid,cursor:"pointer"}}/>
+      <div onClick={onTap} style={{width:32,height:32,background:`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0,boxShadow:`0 3px 10px rgba(74,64,112,0.28)`}}>
+        <span style={{color:"white",fontSize:13}}>↑</span>
+      </div>
+    </div>
+  </div>
+);
+
+const TabBar = ({screen,setScreen}) => (
+  <div style={{display:"flex",justifyContent:"space-around",alignItems:"center",padding:"9px 0 20px",background:`rgba(245,243,250,0.96)`,backdropFilter:"blur(16px)",borderTop:`1px solid rgba(171,161,198,0.16)`,position:"relative",zIndex:2}}>
+    {[{id:"home",sym:"◌",label:"home"},{id:"plans",sym:"⊟",label:"plans"},{id:"inbox",sym:"◎",label:"inbox"},{id:"profile",sym:"⊕",label:"profile"}].map(t=>(
+      <button key={t.id} onClick={()=>setScreen(t.id)} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3,background:"none",border:"none",cursor:"pointer",color:screen===t.id?c.loganDark:c.textMuted,transition:"color .2s",padding:"0 10px"}}>
+        <span style={{fontSize:17}}>{t.sym}</span>
+        <span className="mono" style={{fontSize:7.5,letterSpacing:2,textTransform:"uppercase"}}>{t.label}</span>
+        {screen===t.id&&<div style={{width:3,height:3,borderRadius:"50%",background:c.loganDark}}/>}
+      </button>
+    ))}
+  </div>
+);
+
+const BackHeader = ({label,onBack,right}) => (
+  <div style={{padding:"4px 24px 10px",display:"flex",alignItems:"center",gap:10,position:"relative",zIndex:2}}>
+    <button onClick={onBack} style={{background:"none",border:"none",cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:11,color:c.textMuted}}>← back</button>
+    <div style={{flex:1}}/>
+    <span className="mono" style={{fontSize:8,color:c.textMuted,letterSpacing:2,textTransform:"uppercase"}}>{label}</span>
+    {right&&<div style={{marginLeft:8}}>{right}</div>}
+  </div>
+);
+
+// ── Shared UI primitives ───────────────────────────────────────────────────
+const Spinner = ({size=16,color}) => (
+  <span className="spin mono" style={{fontSize:size,color:color||c.loganDeep,lineHeight:1}}>◌</span>
+);
+
+const ScreenLoader = ({label="loading..."}) => (
+  <div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:14,padding:32}}>
+    <Spinner size={22}/>
+    <span className="mono" style={{fontSize:8,color:c.textMuted,letterSpacing:2,textTransform:"uppercase"}}>{label}</span>
+  </div>
+);
+
+const ErrorBanner = ({msg,onRetry}) => (
+  <div className="fu" style={{margin:"0 18px",padding:"10px 14px",background:"rgba(192,80,106,0.08)",border:"1px solid rgba(192,80,106,0.25)",borderRadius:12,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
+    <span className="mono" style={{fontSize:8.5,color:c.error,lineHeight:1.5}}>{msg}</span>
+    {onRetry&&<button onClick={onRetry} className="btn-soft" style={{flexShrink:0,fontSize:7.5}}>retry</button>}
+  </div>
+);
+
+const EmptyState = ({emoji="◌",title,sub,action,actionLabel}) => (
+  <div className="fu" style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:8,padding:"40px 24px",textAlign:"center"}}>
+    <div style={{fontSize:38,marginBottom:4}}>{emoji}</div>
+    <div className="si" style={{fontSize:18,color:c.text}}>{title}</div>
+    {sub&&<div className="mono" style={{fontSize:8.5,color:c.textMuted,lineHeight:1.7,maxWidth:220}}>{sub}</div>}
+    {action&&<button onClick={action} className="btn-main" style={{marginTop:10,width:"auto",padding:"10px 22px",fontSize:8.5}}>{actionLabel||"go"}</button>}
+  </div>
+);
+
+// Skeleton card — matches IdeaCard height
+const SkeletonCard = () => (
+  <div className="card" style={{padding:"12px 14px",display:"flex",alignItems:"center",gap:12}}>
+    <div className="sk" style={{width:44,height:48,flexShrink:0,borderRadius:10}}/>
+    <div style={{flex:1,display:"flex",flexDirection:"column",gap:6}}>
+      <div className="sk" style={{height:13,width:"72%"}}/>
+      <div className="sk" style={{height:10,width:"45%"}}/>
+      <div className="sk" style={{height:9,width:"35%"}}/>
+    </div>
+    <div className="sk" style={{width:28,height:28,borderRadius:"50%",flexShrink:0}}/>
+  </div>
+);
+
+// ── SCREEN: LOGIN ──────────────────────────────────────────────────────────
+const LoginScreen = ({setScreen}) => {
+  const [tab,setTab] = useState("google");
+  const [phoneStep,setPhoneStep] = useState("enter");
+  const [loading,setLoading] = useState(false);
+  const [otp,setOtp] = useState(["","","","","",""]);
+  const isLive = window.__RL.isLive();
+
+  const handleDevBypass = () => {
+    // In live mode with AUTH_ENABLED=false the API accepts any request.
+    // We just need to fetch the current user (or create one) and proceed.
+    setLoading(true);
+    window.__RL.getMe((u) => {
+      setLoading(false);
+      if (u && u.is_onboarded) { setScreen("home"); }
+      else { setScreen("onboard"); }
+    });
+  };
+
+  const handleGoogle = () => {
+    if (isLive) { handleDevBypass(); return; }
+    setLoading(true);
+    setTimeout(()=>{setLoading(false);setScreen("onboard");},1200);
+  };
+  const handlePhone = () => {
+    if(phoneStep==="enter"){setPhoneStep("otp");return;}
+    setLoading(true);
+    setTimeout(()=>{setLoading(false);setScreen("onboard");},900);
+  };
+
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <div style={{flex:1,overflowY:"auto",padding:"0 24px 16px",display:"flex",flexDirection:"column",position:"relative",zIndex:2}}>
+        <div style={{textAlign:"center",padding:"28px 0 24px"}}>
+          <div className="si" style={{fontSize:42,color:c.text,lineHeight:1}}>roam</div>
+          <div className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:3,textTransform:"uppercase",marginTop:6}}>plan together · spring 2026</div>
+        </div>
+
+        {/* Dev bypass — only shown in live mode */}
+        {isLive&&(
+          <div className="fu" style={{margin:"0 0 14px",padding:"12px 14px",background:"rgba(223,221,242,0.4)",border:"1px dashed rgba(123,111,168,0.4)",borderRadius:14,display:"flex",flexDirection:"column",gap:8}}>
+            <div className="mono" style={{fontSize:7,color:c.loganDeep,letterSpacing:2,textTransform:"uppercase"}}>◌ live mode · dev bypass</div>
+            <div className="mono" style={{fontSize:8,color:c.textMuted,lineHeight:1.6}}>auth_enabled=false — tap below to skip firebase and connect to the api directly.</div>
+            <button className="btn-main" onClick={handleDevBypass} style={{padding:"10px",fontSize:8.5}}>
+              {loading?<span className="spin">◌</span>:"→ skip auth & continue"}
+            </button>
+          </div>
+        )}
+
+        <div style={{margin:"0 0 20px",background:`linear-gradient(140deg,${c.lavender},${c.pink})`,borderRadius:20,padding:"20px",position:"relative",overflow:"hidden"}}>
+          <DotGrid op={0.18}/>
+          <div style={{position:"relative",zIndex:1}}>
+            <div className="mono" style={{fontSize:7,color:c.loganDeep,letterSpacing:2,textTransform:"uppercase",marginBottom:10}}>what roam does</div>
+            {["save ideas with a quick note or reel","ai parses who, when & tasks","friends rsvp via link — no app needed","calendar slots suggested automatically"].map((f,i)=>(
+              <div key={i} className={`fu d${i+1}`} style={{display:"flex",alignItems:"flex-start",gap:8,marginBottom:7}}>
+                <span style={{fontSize:11,marginTop:1}}>◈</span>
+                <span className="li" style={{fontSize:12.5,color:c.text,lineHeight:1.4}}>{f}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div style={{margin:"0 0 12px",display:"flex",background:`rgba(223,221,242,0.4)`,borderRadius:12,padding:3}}>
+          {["google","phone"].map(t=>(
+            <button key={t} className="tab-seg" onClick={()=>{setTab(t);setPhoneStep("enter");}} style={{background:tab===t?c.surface:"none",color:tab===t?c.loganDark:c.textMuted,borderRadius:10,boxShadow:tab===t?"0 1px 6px rgba(74,64,112,0.1)":"none"}}>
+              {t==="google"?"⬤ google":"◎ phone"}
+            </button>
+          ))}
+        </div>
+
+        {tab==="google"&&(
+          <div className="fu">
+            <div className="mono" style={{fontSize:8.5,color:c.textMuted,letterSpacing:1,marginBottom:14,textAlign:"center",lineHeight:1.8}}>sign in to sync your google calendar<br/>for smart scheduling</div>
+            <button className="btn-main" onClick={handleGoogle}>
+              {loading?<span className="spin">◌</span>:"continue with google →"}
+            </button>
+          </div>
+        )}
+
+        {tab==="phone"&&(
+          <div className="fu">
+            {phoneStep==="enter"&&(
+              <div style={{display:"flex",flexDirection:"column",gap:10}}>
+                <div className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:1.5,textTransform:"uppercase",marginBottom:2}}>phone number</div>
+                <div style={{display:"flex",gap:8,alignItems:"center",background:c.surface,border:`1px solid rgba(171,161,198,0.28)`,borderRadius:13,padding:"12px 16px"}}>
+                  <span className="mono" style={{fontSize:12,color:c.textMuted}}>+1</span>
+                  <input placeholder="(555) 000-0000" style={{flex:1,background:"none",border:"none",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:14,color:c.textMid}}/>
+                </div>
+                <button className="btn-main" onClick={handlePhone}>send code →</button>
+              </div>
+            )}
+            {phoneStep==="otp"&&(
+              <div style={{display:"flex",flexDirection:"column",gap:10}}>
+                <div className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:1.5,textTransform:"uppercase",marginBottom:2}}>6-digit code</div>
+                <div style={{display:"flex",gap:6,justifyContent:"center"}}>
+                  {otp.map((v,i)=>(
+                    <input key={i} maxLength={1} value={v}
+                      onChange={e=>{const o=[...otp];o[i]=e.target.value;setOtp(o);}}
+                      className="otp-box"/>
+                  ))}
+                </div>
+                <button className="btn-main" onClick={handlePhone}>
+                  {loading?<span className="spin">◌</span>:"verify →"}
+                </button>
+                <button onClick={()=>setPhoneStep("enter")} style={{background:"none",border:"none",cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:8,color:c.textMuted,letterSpacing:1,textTransform:"uppercase",textAlign:"center"}}>← back</button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div style={{marginTop:"auto",paddingTop:20,textAlign:"center"}}>
+          <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:1.5,lineHeight:2}}>firebase auth · nextauth · google cloud</div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── SCREEN: ONBOARD ────────────────────────────────────────────────────────
+const OnboardScreen = ({setScreen}) => {
+  const [step,setStep] = useState(0);
+  const [vals,setVals] = useState({name:"",username:"",partner:""});
+  const [saving,setSaving] = useState(false);
+  const steps = [
+    {field:"name",q:"what's your name?",hint:"how friends will see you",ph:"e.g. Arleen",emoji:"👋"},
+    {field:"username",q:"pick a username",hint:"friends use this to share plans with you",ph:"e.g. @arleen",emoji:"✦"},
+    {field:"partner",q:"default collaborator?",hint:"optional — they'll auto-see new ideas",ph:"e.g. @tyler",emoji:"◈"},
+  ];
+  const curr = steps[step];
+
+  const finish = () => {
+    if (window.__RL.isLive()) {
+      setSaving(true);
+      const uname = vals.username.replace(/^@/,"");
+      const body = { display_name: vals.name, username: uname, is_onboarded: true };
+      window.__RL.updateMe(body, () => {
+        if (vals.partner) window.__RL.setDefaultCollab(vals.partner.replace(/^@/,""));
+        setSaving(false);
+        setScreen("home");
+      });
+    } else {
+      if (vals.partner) window.__RL.setDefaultCollab(vals.partner);
+      setScreen("home");
+    }
+  };
+
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",padding:"0 24px 16px",position:"relative",zIndex:2}}>
+      <div style={{display:"flex",gap:5,margin:"8px 0 24px"}}>
+        {steps.map((_,i)=><div key={i} style={{flex:1,height:2,borderRadius:1,background:i<=step?c.loganDeep:"rgba(171,161,198,0.3)",transition:"background .3s"}}/>)}
+      </div>
+
+      <div key={step} className="fu" style={{flex:1,display:"flex",flexDirection:"column"}}>
+        <div style={{fontSize:28,marginBottom:12}}>{curr.emoji}</div>
+        <div className="si" style={{fontSize:28,color:c.text,marginBottom:4}}>{curr.q}</div>
+        <div className="mono" style={{fontSize:8,color:c.textMuted,letterSpacing:1,marginBottom:20}}>{curr.hint}</div>
+
+        <div style={{background:c.surface,border:`1px solid rgba(171,161,198,0.28)`,borderRadius:14,padding:"14px 18px",marginBottom:16}}>
+          <input value={vals[curr.field]} onChange={e=>setVals({...vals,[curr.field]:e.target.value})} placeholder={curr.ph}
+            style={{width:"100%",background:"none",border:"none",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:16,color:c.textMid}}/>
+        </div>
+
+        <button className="btn-main" onClick={()=>step<steps.length-1?setStep(step+1):finish()}>
+          {saving?<span className="spin">◌</span>:step===steps.length-1?"let's go →":"next →"}
+        </button>
+        {step>0&&<button onClick={()=>setStep(step-1)} style={{background:"none",border:"none",cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:8,color:c.textMuted,letterSpacing:1,textTransform:"uppercase",textAlign:"center",marginTop:12}}>← back</button>}
+        {step===steps.length-1&&<button onClick={()=>setScreen("home")} style={{background:"none",border:"none",cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:8,color:c.textMuted,letterSpacing:1,textTransform:"uppercase",textAlign:"center",marginTop:8}}>skip</button>}
+      </div>
+    </div>
+  );
+};
+
+// ── SCREEN: HOME ───────────────────────────────────────────────────────────
+const HomeScreen = ({setScreen,setActiveIdea}) => {
+  const STUB_IDEAS = [
+    {emoji:"🍜",name:"Ramen bar crawl",month:"MAR",day:"14",time:"7:00 pm",who:["A","J"],accent:c.pink,status:"planned",tags:["#friends","#evening"]},
+    {emoji:"🏛",name:"MET Museum",month:"MAR",day:"20",time:"2:00 pm",who:["A"],accent:c.lavender,status:"saved",tags:["#solo","#culture"]},
+    {emoji:"🧗",name:"Brooklyn Boulders",month:"MAR",day:"22",time:"noon",who:["A","T","S"],accent:c.lavender,status:"saved",tags:["#fitness"]},
+  ];
+  const [liveIdeas,setLiveIdeas] = useState(null); // null=loading, []= empty, [...]=loaded
+  const [loadErr,setLoadErr] = useState(null);
+  const [userName,setUserName] = useState(null);
+
+  const loadData = useCallback(()=>{
+    if (!window.__RL.isLive()) return;
+    setLoadErr(null);
+    window.__RL.listIdeas(ideas => {
+      if (ideas===null){ setLoadErr("couldn't load ideas — tap to retry"); return; }
+      setLiveIdeas(safeArr(ideas).slice(0,10));
+    });
+    window.__RL.getMe(u => {
+      if (!u) return;
+      setUserName(u.display_name ? u.display_name.split(" ")[0] : u.username);
+    });
+  },[]);
+
+  useEffect(()=>{ loadData(); },[loadData]);
+
+  const toCard = (idea) => {
+    const md = window.__RL.fmt.monDay(idea.confirmed_datetime || idea.created_at);
+    return {
+      id: idea.id,
+      emoji: window.__RL.fmt.emoji(idea),
+      name: safeStr(idea.title,"Untitled"),
+      month: md.month, day: md.day,
+      time: idea.confirmed_datetime ? window.__RL.fmt.date(idea.confirmed_datetime) : "tbd",
+      who: safeArr(idea.invitees).slice(0,3).map(inv=>((inv.identifier||"?")[0]||"?").toUpperCase()),
+      accent: idea.status==="planned"?c.pink:c.lavender,
+      status: safeStr(idea.status,"saved"),
+      tags: safeArr(idea.tags).map(t=>"#"+t),
+      _raw: idea,
+    };
+  };
+
+  const loading = window.__RL.isLive() && liveIdeas===null && !loadErr;
+  const ideas   = liveIdeas!==null ? liveIdeas.map(toCard) : STUB_IDEAS;
+  const heroIdea = ideas[0] || null;
+  const rest = ideas.slice(1);
+
+  const openIdea = (idea) => {
+    if (idea.id) {
+      window.__RL.setActiveIdeaId(idea.id);
+      setActiveIdea && setActiveIdea(idea._raw || idea);
+    }
+    setScreen("detail");
+  };
+
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <div style={{padding:"4px 24px 14px",position:"relative",zIndex:2}}>
+        <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between"}}>
+          <div style={{display:"flex",alignItems:"baseline",gap:8}}>
+            <span className="si" style={{fontSize:26,color:c.text}}>roam</span>
+            <span className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:3,textTransform:"uppercase"}}>beta</span>
+          </div>
+          <div style={{position:"relative",cursor:"pointer"}} onClick={()=>setScreen("inbox")}>
+            <span style={{fontSize:17}}>◎</span>
+            <div style={{position:"absolute",top:-3,right:-3,width:8,height:8,borderRadius:"50%",background:c.pinkDeep,border:"1.5px solid white"}}/>
+          </div>
+        </div>
+        <div className="mono" style={{fontSize:8,color:c.textMuted,letterSpacing:.8,marginTop:1}}>
+          {userName ? `hey ${userName} 👋` : "fri · mar 07 · new york"}
+        </div>
+      </div>
+
+      <div style={{flex:1,overflowY:"auto",padding:"0 18px",display:"flex",flexDirection:"column",gap:11,position:"relative",zIndex:2}}>
+        {/* Hero card */}
+        {heroIdea&&(
+        <div className="fu d1" style={{background:`linear-gradient(130deg,${c.lavender},${c.pink})`,border:`1px solid rgba(171,161,198,0.28)`,borderRadius:20,padding:"16px 18px",position:"relative",overflow:"hidden",cursor:"pointer"}} onClick={()=>openIdea(heroIdea)}>
+          <DotGrid op={0.18}/>
+          <div style={{position:"relative",zIndex:1}}>
+            <div className="mono" style={{fontSize:7,color:c.loganDeep,letterSpacing:2,textTransform:"uppercase",marginBottom:7}}>next up · tap to manage</div>
+            <div className="si" style={{fontSize:22,color:c.text,marginBottom:4}}>{heroIdea.emoji} {heroIdea.name}</div>
+            <div className="mono" style={{fontSize:10,color:c.loganDark,marginBottom:10}}>{heroIdea.time}</div>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+              <div style={{display:"flex"}}>{(heroIdea.who||["A","J"]).map((l,i)=><Av key={i} l={l} size={26} i={i}/>)}</div>
+              <div style={{display:"flex",gap:6}}>
+                <span className="pill" style={{background:"rgba(255,255,255,0.65)",color:c.loganDark}}>{heroIdea.status}</span>
+                {liveIdeas!==null&&<span className="pill" style={{background:c.loganDeep,color:"white"}}>✦ ai</span>}
+              </div>
+            </div>
+          </div>
+        </div>
+        )}
+
+        <div className="fu d2" style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <span className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:2,textTransform:"uppercase"}}>saved ideas</span>
+          <span className="mono" style={{fontSize:7.5,color:c.loganDeep,letterSpacing:1,cursor:"pointer"}} onClick={()=>setScreen("plans")}>see all →</span>
+        </div>
+
+        {/* Loading skeletons */}
+        {loading&&[0,1,2].map(i=><SkeletonCard key={i}/>)}
+
+        {/* Error */}
+        {loadErr&&<ErrorBanner msg={loadErr} onRetry={loadData}/>}
+
+        {/* Empty state for live mode */}
+        {!loading&&!loadErr&&liveIdeas!==null&&liveIdeas.length===0&&(
+          <EmptyState emoji="🗺️" title="no ideas yet" sub="tap + New Plan or drop a reel to get started"
+            action={()=>setScreen("newplan")} actionLabel="+ new plan"/>
+        )}
+
+        {rest.map((p,i)=>(
+          <div key={p.id||i} className={`card fu d${i+3}`} style={{padding:"12px 14px",display:"flex",alignItems:"center",gap:12,cursor:"pointer"}} onClick={()=>openIdea(p)}>
+            <div style={{width:44,height:48,borderRadius:10,background:p.accent,border:`1px solid rgba(171,161,198,0.2)`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+              <div className="mono" style={{fontSize:6.5,color:c.textMid,letterSpacing:1.5,textTransform:"uppercase"}}>{p.month}</div>
+              <div className="s" style={{fontSize:20,color:c.loganDark,lineHeight:1.1}}>{p.day}</div>
+            </div>
+            <div style={{flex:1,minWidth:0}}>
+              <div className="li" style={{fontSize:14,color:c.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.emoji} {p.name}</div>
+              <div className="mono" style={{fontSize:8.5,color:c.textMuted,marginTop:2}}>◷ {p.time}</div>
+              <div style={{display:"flex",gap:4,marginTop:5,flexWrap:"wrap"}}>
+                {safeArr(p.tags).map(t=><span key={t} className="pill" style={{background:`rgba(223,221,242,0.6)`,color:c.loganDark}}>{t}</span>)}
+              </div>
+            </div>
+            <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:5,flexShrink:0}}>
+              <div style={{display:"flex"}}>{safeArr(p.who).map((l,j)=><Av key={j} l={l} size={20} i={j}/>)}</div>
+              <div style={{width:7,height:7,borderRadius:"50%",background:p.status==="planned"?c.greenDot:c.textMuted}}/>
+            </div>
+          </div>
+        ))}
+
+        {/* Reel ingest promo — only show when ideas loaded (not while skeleton) */}
+        {!loading&&(
+        <div className="fu d5" style={{background:`rgba(223,221,242,0.3)`,border:`1px dashed rgba(171,161,198,0.4)`,borderRadius:14,padding:"12px 14px",cursor:"pointer",display:"flex",alignItems:"center",gap:12}} onClick={()=>setScreen("ingest")}>
+          <span style={{fontSize:20}}>🎬</span>
+          <div>
+            <div className="mono" style={{fontSize:8,color:c.loganDeep,letterSpacing:1.5,textTransform:"uppercase"}}>drop a reel</div>
+            <div className="li" style={{fontSize:12,color:c.textMid}}>paste tiktok or instagram link to auto-save an idea</div>
+          </div>
+        </div>
+        )}
+        <div style={{height:8}}/>
+      </div>
+
+      <CommandBar placeholder="what are we doing..." onTap={()=>setScreen("newplan")}/>
+      <TabBar screen="home" setScreen={setScreen}/>
+    </div>
+  );
+};
+
+// ── SCREEN: NEW PLAN (AI INTERPRET) ───────────────────────────────────────
+const NewPlanScreen = ({setScreen,setActiveIdea}) => {
+  const [phase,setPhase] = useState("input");
+  const [chatLog,setChatLog] = useState([
+    {role:"bot",text:"what are we doing?"}
+  ]);
+  const [inputVal,setInputVal] = useState("");
+  const [createdIdea,setCreatedIdea] = useState(null);
+
+  const examples = [
+    "ramen bar crawl sat 7pm with @alex and @sam",
+    "MET museum @ 6pm 3/14 with @tyler — @diya buys tickets",
+    "rooftop cocktails friday evening 🌅",
+  ];
+
+  const send = (text) => {
+    const t = text||inputVal;
+    if(!t.trim()) return;
+    const newLog = [...chatLog,{role:"user",text:t},{role:"bot",text:"got it, parsing..."}];
+    setChatLog(newLog);
+    setInputVal("");
+    setPhase("parsing");
+
+    if (window.__RL.isLive()) {
+      window.__RL.createIdea(t, (idea) => {
+        if (idea) {
+          setCreatedIdea(idea);
+          window.__RL.setActiveIdeaId(idea.id);
+          setActiveIdea && setActiveIdea(idea);
+          setChatLog([...newLog,{role:"bot",text:"✦ ai parsed and saved — tap save & invite to continue."}]);
+          setPhase("result");
+        } else {
+          setChatLog([...newLog,{role:"bot",text:"hmm, something went wrong. try again?"}]);
+          setPhase("input");
+        }
+      });
+    } else {
+      setTimeout(()=>{
+        setChatLog([...newLog]);
+        setPhase("result");
+      },1800);
+    }
+  };
+
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <BackHeader label="new plan" onBack={()=>setScreen("home")}/>
+      <div style={{flex:1,overflowY:"auto",padding:"0 18px 12px",display:"flex",flexDirection:"column",gap:10,position:"relative",zIndex:2}}>
+        {chatLog.map((m,i)=>(
+          <div key={i} className={`fu d${Math.min(i+1,6)}`} style={{display:"flex",justifyContent:m.role==="user"?"flex-end":"flex-start"}}>
+            <div style={{background:m.role==="user"?`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`:`${c.surface}`,color:m.role==="user"?"white":c.textMid,border:m.role==="bot"?`1px solid rgba(171,161,198,0.25)`:"none",borderRadius:m.role==="user"?"14px 14px 4px 14px":"4px 14px 14px 14px",padding:"10px 14px",fontFamily:m.role==="user"?"'Lora',serif":"'DM Mono',monospace",fontStyle:m.role==="user"?"italic":"normal",fontSize:m.role==="user"?13:11,lineHeight:1.6,maxWidth:"82%",boxShadow:m.role==="user"?`0 4px 14px rgba(74,64,112,0.22)`:"none"}}>{m.text}</div>
+          </div>
+        ))}
+
+        {phase==="input"&&(
+          <div className="fu d2">
+            <div className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:1.5,textTransform:"uppercase",marginBottom:8}}>try an example</div>
+            <div style={{display:"flex",flexDirection:"column",gap:6}}>
+              {examples.map((ex,i)=>(
+                <button key={i} onClick={()=>send(ex)} style={{background:`rgba(223,221,242,0.35)`,border:`1px solid rgba(171,161,198,0.25)`,borderRadius:10,padding:"8px 12px",cursor:"pointer",textAlign:"left",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:12,color:c.textMid}}>{ex}</button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {phase==="parsing"&&(
+          <div className="fu" style={{display:"flex",justifyContent:"flex-start"}}>
+            <div style={{background:c.surface,border:`1px solid rgba(171,161,198,0.25)`,borderRadius:"4px 14px 14px 14px",padding:"10px 16px",display:"flex",gap:8,alignItems:"center"}}>
+              <span className="spin mono" style={{color:c.loganDeep}}>◌</span>
+              <span className="mono" style={{fontSize:10,color:c.textMuted}}>claude is parsing...</span>
+            </div>
+          </div>
+        )}
+
+        {phase==="result"&&(
+          <>
+            <div className="fu d1 card" style={{padding:"16px",background:`linear-gradient(145deg,rgba(223,221,242,0.6),rgba(250,220,228,0.35))`,borderRadius:16,maxWidth:"90%"}}>
+              <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:10}}>◈ {createdIdea?"✦ ai enriched":"parsed"}</div>
+              <div className="si" style={{fontSize:20,color:c.text,marginBottom:12}}>{createdIdea?window.__RL.fmt.emoji(createdIdea)+" "+createdIdea.title:"Ramen bar crawl"}</div>
+              {(createdIdea ? [
+                ["when", createdIdea.confirmed_datetime ? window.__RL.fmt.date(createdIdea.confirmed_datetime) : (createdIdea.suggested_times&&createdIdea.suggested_times[0]?window.__RL.fmt.date(createdIdea.suggested_times[0].datetime):"tbd")],
+                ["with", (createdIdea.invitees||[]).map(i=>i.identifier).join("  ")||"—"],
+                ["category", createdIdea.ai_data ? (createdIdea.ai_data.activity_type||"—") : "—"],
+                ["effort", createdIdea.ai_data ? (createdIdea.ai_data.effort_level||"—") : "—"],
+                ["location", createdIdea.location_name||"—"],
+                ["status", createdIdea.status],
+              ] : [
+                ["when","sat mar 14 · 7:00 pm"],["with","@alex  @sam"],["category","🍜 food / evening"],
+                ["effort","low — spontaneous"],["location","lower east side, nyc"],["task","—"],
+              ]).map(([k,v])=>(
+                <div key={k} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"7px 0",borderBottom:`1px solid rgba(171,161,198,0.12)`}}>
+                  <span className="mono" style={{fontSize:9,color:c.textMuted,letterSpacing:1}}>{k}</span>
+                  <span className="mono" style={{fontSize:9.5,color:c.loganDark}}>{v}</span>
+                </div>
+              ))}
+              <div style={{marginTop:6,padding:"7px 0",borderBottom:`1px solid rgba(171,161,198,0.12)`,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <span className="mono" style={{fontSize:9,color:c.textMuted,letterSpacing:1}}>ml suggests</span>
+                <div style={{display:"flex",gap:4}}>
+                  {(createdIdea&&createdIdea.tags&&createdIdea.tags.length?createdIdea.tags:["#ramen","#friends","#nyc"]).map(t=>(
+                    <span key={t} className="pill" style={{background:`rgba(223,221,242,0.7)`,color:c.loganDark}}>{"#"===t[0]?t:"#"+t}</span>
+                  ))}
+                </div>
+              </div>
+              <div style={{display:"flex",gap:8,marginTop:14}}>
+                <button className="btn-main" style={{flex:1,padding:"11px 0",borderRadius:12,fontSize:9}} onClick={()=>setScreen("detail")}>save & invite →</button>
+                <button className="btn-ghost">edit</button>
+              </div>
+            </div>
+            <div className="fu d2" style={{display:"flex",justifyContent:"flex-start"}}>
+              <div style={{background:c.surface,border:`1px solid rgba(171,161,198,0.25)`,borderRadius:"4px 14px 14px 14px",padding:"10px 14px",fontFamily:"'DM Mono',monospace",fontSize:11,color:c.textMid,maxWidth:"82%",lineHeight:1.6}}>all good? tap save & invite or tell me to edit anything.</div>
+            </div>
+          </>
+        )}
+        <div style={{height:4}}/>
+      </div>
+
+      <div style={{padding:"8px 18px 12px",borderTop:`1px solid rgba(171,161,198,0.16)`,background:`rgba(245,243,250,0.96)`,backdropFilter:"blur(16px)",position:"relative",zIndex:3}}>
+        <div style={{display:"flex",gap:8,alignItems:"center",background:c.surface,border:`1px solid rgba(171,161,198,0.28)`,borderRadius:22,padding:"8px 10px 8px 16px"}}>
+          <input value={inputVal} onChange={e=>setInputVal(e.target.value)} onKeyDown={e=>e.key==="Enter"&&send()} placeholder="say more or edit..." style={{flex:1,background:"none",border:"none",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:12.5,color:c.textMid}}/>
+          <div onClick={()=>send()} style={{width:32,height:32,background:`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0}}>
+            <span style={{color:"white",fontSize:13}}>↑</span>
+          </div>
+        </div>
+      </div>
+      <TabBar screen="home" setScreen={setScreen}/>
+    </div>
+  );
+};
+
+// ── SCREEN: IDEA DETAIL ────────────────────────────────────────────────────
+const DetailScreen = ({setScreen,activeIdea}) => {
+  const [tab, setTab] = useState("manage");
+  const [idea, setIdea] = useState(activeIdea||null);
+  const [invites, setInvites] = useState(null);
+  const [people, setPeople] = useState([
+    {l:"A", name:"@you",   status:"organizer",              dot:c.loganDeep, role:"organizer", id:null},
+    {l:"J", name:"@alex",  status:"accepted ✓",             dot:c.greenDot,  role:"collaborator", id:null},
+    {l:"S", name:"@sam",   status:"pending · buy tickets",  dot:c.pinkDeep,  role:"collaborator", id:null},
+  ]);
+  const [time, setTime] = useState("sat mar 14 · 7:00 pm");
+  const [editingTime, setEditingTime] = useState(false);
+  const [timeDraft, setTimeDraft] = useState("sat mar 14 · 7:00 pm");
+  const [addingPerson, setAddingPerson] = useState(false);
+  const [newPerson, setNewPerson] = useState("");
+  const [status, setStatus] = useState("planned");
+  const [rating, setRating] = useState(0);
+  const [chatVal, setChatVal] = useState("");
+  const [chatLog, setChatLog] = useState([]);
+  const [notes, setNotes] = useState("");
+
+  // Load idea + invites on mount when in live mode
+  useEffect(()=>{
+    if (!window.__RL.isLive()) return;
+    const ideaId = window.__RL.getActiveIdeaId();
+    if (!ideaId) return;
+    window.__RL.getIdea(ideaId, (liveIdea)=>{
+      if (!liveIdea) return;
+      setIdea(liveIdea);
+      setStatus(liveIdea.status||"saved");
+      setNotes(liveIdea.notes||"");
+      if (liveIdea.confirmed_datetime) {
+        const t = window.__RL.fmt.date(liveIdea.confirmed_datetime);
+        setTime(t); setTimeDraft(t);
+      }
+      if (liveIdea.rating) setRating(liveIdea.rating);
+    });
+    window.__RL.listInvites(ideaId, (invs)=>{
+      if (!invs) return;
+      setInvites(invs);
+      const mapped = invs.map(inv=>{
+        const name = inv.user ? ("@"+inv.user.username) : (inv.guest_display_name ? "Guest: "+inv.guest_display_name : "Guest");
+        const l = (inv.user && inv.user.username) ? inv.user.username[0].toUpperCase() : (inv.guest_display_name||"?")[0].toUpperCase();
+        return {
+          l, name,
+          status: inv.rsvp_status + (inv.task?" · "+inv.task:""),
+          dot: inv.rsvp_status==="accepted"?c.greenDot:inv.rsvp_status==="declined"?c.pinkDeep:c.textMuted,
+          role: inv.role,
+          id: inv.id,
+          ideaId: inv.idea_id,
+        };
+      });
+      setPeople([{l:"A",name:"@you",status:"organizer",dot:c.loganDeep,role:"organizer",id:null},...mapped]);
+    });
+  },[]);
+
+  const ideaId = () => window.__RL.getActiveIdeaId();
+
+  const removePerson = (p) => {
+    if (window.__RL.isLive() && p.id) {
+      window.__RL.removeInvite(p.ideaId||ideaId(), p.id, ()=>{
+        setPeople(ps => ps.filter(x => x.id !== p.id));
+        setChatLog(l => [...l,{role:"user",text:`take ${p.name} off`},{role:"bot",text:`done — ${p.name} removed and notified.`}]);
+      });
+    } else {
+      setPeople(ps => ps.filter(x => x.name !== p.name));
+      setChatLog(l => [...l,{role:"user",text:`take ${p.name} off`},{role:"bot",text:`done — ${p.name} removed and notified.`}]);
+    }
+  };
+
+  const addPerson = () => {
+    const n = newPerson.trim();
+    if (!n) return;
+    const handle = n.startsWith("@") ? n : `@${n}`;
+    if (window.__RL.isLive()) {
+      window.__RL.addInvite(ideaId(), handle.replace(/^@/,""), (inv)=>{
+        if (inv) {
+          setPeople(p => [...p, {l:handle[1].toUpperCase(), name:handle, status:"invite sent", dot:c.textMuted, role:"viewer", id:inv.id, ideaId:inv.idea_id}]);
+          setChatLog(l => [...l,{role:"user",text:`add ${handle}`},{role:"bot",text:`invite sent to ${handle}.`}]);
+        }
+      });
+    } else {
+      setPeople(p => [...p, {l:handle.replace("@","")[0].toUpperCase(), name:handle, status:"invite sent", dot:c.textMuted, role:"viewer", id:null}]);
+      setChatLog(l => [...l,{role:"user",text:`add ${handle}`},{role:"bot",text:`invite sent to ${handle} via sms.`}]);
+    }
+    setNewPerson(""); setAddingPerson(false);
+  };
+
+  const saveTime = () => {
+    if (window.__RL.isLive()) {
+      window.__RL.updateIdea(ideaId(), {notes: notes||undefined}, ()=>{});
+    }
+    setChatLog(l => [...l,{role:"user",text:`change time to ${timeDraft}`},{role:"bot",text:`updated — attendees notified of the new time.`}]);
+    setTime(timeDraft); setEditingTime(false);
+  };
+
+  const changeStatus = (s) => {
+    setStatus(s);
+    if (window.__RL.isLive()) {
+      window.__RL.updateIdea(ideaId(), {status:s}, ()=>{});
+    }
+    setChatLog(l=>[...l,{role:"bot",text:`status updated to "${s}".`}]);
+  };
+
+  const saveRating = (n) => {
+    setRating(n);
+    if (window.__RL.isLive()) {
+      window.__RL.updateIdea(ideaId(), {rating:n}, ()=>{});
+    }
+  };
+
+  const sendChat = () => {
+    const v = chatVal.trim();
+    if (!v) return;
+    setChatVal("");
+
+    if (window.__RL.isLive()) {
+      setChatLog(l => [...l, {role:"user",text:v}, {role:"bot",text:"⏳ thinking..."}]);
+      window.__RL.commandIdea(ideaId(), v, (r)=>{
+        if (!r) { setChatLog(l=>[...l.slice(0,-1),{role:"bot",text:"hmm, something went wrong."}]); return; }
+        const reply = r.message || "got it, updating the plan...";
+        setChatLog(l=>[...l.slice(0,-1),{role:"bot",text:reply}]);
+        if (r.updated_idea) {
+          const ui = r.updated_idea;
+          setIdea(ui); setStatus(ui.status||status);
+          if (ui.rating) setRating(ui.rating);
+        }
+        // Re-fetch invites if action touched attendees
+        if (r.action==="add_person"||r.action==="remove_person") {
+          window.__RL.listInvites(ideaId(), (invs)=>{
+            if (!invs) return;
+            const mapped = invs.map(inv=>{
+              const name = inv.user ? ("@"+inv.user.username) : (inv.guest_display_name ? "Guest: "+inv.guest_display_name : "Guest");
+              const l = (inv.user && inv.user.username) ? inv.user.username[0].toUpperCase() : (inv.guest_display_name||"?")[0].toUpperCase();
+              return { l, name, status: inv.rsvp_status+(inv.task?" · "+inv.task:""), dot: inv.rsvp_status==="accepted"?c.greenDot:inv.rsvp_status==="declined"?c.pinkDeep:c.textMuted, role: inv.role, id: inv.id, ideaId: inv.idea_id };
+            });
+            setPeople([{l:"A",name:"@you",status:"organizer",dot:c.loganDeep,role:"organizer",id:null},...mapped]);
+          });
+        }
+      });
+      return;
+    }
+
+    // Baseline local parsing
+    const lower = v.toLowerCase();
+    let reply = "got it, updating the plan...";
+    if (lower.includes("remove") || lower.includes("take") || lower.includes("kick")) {
+      const match = people.find(p => lower.includes(p.name.replace("@","")) && p.name !== "@you");
+      if (match) { setPeople(ps => ps.filter(x => x.name !== match.name)); reply = `done — ${match.name} removed and notified.`; }
+    } else if (lower.includes("add") || lower.includes("invite")) {
+      const words = v.split(" ");
+      const handle = words.find(w => w.startsWith("@") && !people.find(p=>p.name===w));
+      if (handle) { setPeople(ps => [...ps, {l:handle.replace("@","")[0].toUpperCase(), name:handle, status:"invite sent", dot:c.textMuted, role:"viewer"}]); reply = `invite sent to ${handle} via sms.`; }
+    } else if (lower.includes("change") && (lower.includes("time") || lower.includes("pm") || lower.includes("am"))) {
+      const t = v.replace(/change (the )?time to /i,"").replace(/change to /i,"");
+      setTime(t); reply = `updated — attendees notified of the new time.`;
+    } else if (lower.includes("cancel")) {
+      reply = "plan cancelled. all attendees have been notified.";
+    } else if (lower.includes("done") || lower.includes("mark")) {
+      setStatus("done"); reply = "marked as done ✓";
+    }
+    setChatLog(l => [...l, {role:"user", text:v}, {role:"bot", text:reply}]);
+  };
+
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <div style={{padding:"4px 24px 0",display:"flex",alignItems:"center",gap:10,position:"relative",zIndex:2}}>
+        <button onClick={()=>setScreen("home")} style={{background:"none",border:"none",cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:11,color:c.textMuted}}>← back</button>
+        <div style={{flex:1}}/>
+        <span className="mono" style={{fontSize:8,color:c.textMuted,letterSpacing:2,textTransform:"uppercase"}}>manage plan</span>
+      </div>
+
+      {/* Hero card — skeleton while live idea loads */}
+      {window.__RL.isLive() && !idea ? (
+        <div style={{margin:"10px 18px 0",borderRadius:20,padding:"18px 20px",flexShrink:0}}>
+          <div className="sk" style={{height:22,width:"65%",marginBottom:10}}/>
+          <div className="sk" style={{height:14,width:"40%",marginBottom:14}}/>
+          <div style={{display:"flex",gap:8}}>
+            <div className="sk" style={{height:28,width:90,borderRadius:8}}/>
+            <div className="sk" style={{height:28,width:80,borderRadius:8}}/>
+          </div>
+        </div>
+      ) : (
+      <div style={{margin:"10px 18px 0",borderRadius:20,background:`linear-gradient(140deg,${c.lavender},${c.pink})`,padding:"18px 20px",position:"relative",overflow:"hidden",flexShrink:0}}>
+        <DotGrid op={0.18}/>
+        <div style={{position:"relative",zIndex:1}}>
+          <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:4}}>
+            <div className="si" style={{fontSize:22,color:c.text,lineHeight:1.2}}>{idea ? window.__RL.fmt.emoji(idea)+" "+safeStr(idea.title,"Untitled") : "🍜 Ramen bar crawl"}</div>
+            <span className="pill" style={{background:status==="done"?c.green:status==="planned"?"rgba(255,255,255,0.7)":"rgba(255,255,255,0.55)",color:status==="done"?c.greenDeep:c.loganDark,flexShrink:0,marginLeft:8,marginTop:2}}>
+              {status==="done"?"✓ done":status==="planned"?"⊟ planned":"◎ saved"}
+            </span>
+          </div>
+
+          {/* Editable time */}
+          {editingTime ? (
+            <div style={{display:"flex",gap:6,alignItems:"center",marginBottom:10}}>
+              <input value={timeDraft} onChange={e=>setTimeDraft(e.target.value)}
+                style={{flex:1,background:"rgba(255,255,255,0.7)",border:`1px solid ${c.loganDeep}`,borderRadius:8,padding:"5px 10px",fontFamily:"'DM Mono',monospace",fontSize:10,color:c.loganDark}}/>
+              <button onClick={saveTime} style={{padding:"5px 10px",background:c.loganDark,color:"white",border:"none",borderRadius:8,cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:8,letterSpacing:1}}>save</button>
+              <button onClick={()=>setEditingTime(false)} style={{padding:"5px 8px",background:"rgba(255,255,255,0.5)",color:c.textMid,border:"none",borderRadius:8,cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:8}}>✕</button>
+            </div>
+          ) : (
+            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,cursor:"pointer"}} onClick={()=>{setTimeDraft(time);setEditingTime(true);}}>
+              <span className="mono" style={{fontSize:10,color:c.loganDark}}>◷ {time}</span>
+              <span className="mono" style={{fontSize:8,color:c.loganDeep,background:"rgba(255,255,255,0.5)",padding:"2px 7px",borderRadius:6}}>✎ edit</span>
+            </div>
+          )}
+
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            <button className="btn-soft" onClick={()=>setScreen("schedule")}>📅 reschedule</button>
+            <button className="btn-soft" onClick={()=>setScreen("share")}>🔗 share link</button>
+            <button className="btn-soft" style={{padding:"6px 10px",background:"rgba(255,255,255,0.5)"}} onClick={()=>setScreen("webinvite")}>↗ invite page</button>
+          </div>
+        </div>
+      </div>
+      )}
+
+      {/* Tabs */}
+      <div style={{margin:"10px 18px 0",display:"flex",background:`rgba(223,221,242,0.4)`,borderRadius:12,padding:3,flexShrink:0}}>
+        {["manage","ai data","notes"].map(t=>(
+          <button key={t} className="tab-seg" onClick={()=>setTab(t)}
+            style={{background:tab===t?c.surface:"none",color:tab===t?c.loganDark:c.textMuted,borderRadius:10,boxShadow:tab===t?"0 1px 6px rgba(74,64,112,0.1)":"none"}}>{t}</button>
+        ))}
+      </div>
+
+      {/* Scrollable body */}
+      <div style={{flex:1,overflowY:"auto",position:"relative",zIndex:2}}>
+
+        {tab==="manage"&&(
+          <div style={{padding:"10px 18px 0",display:"flex",flexDirection:"column",gap:10}}>
+
+            {/* Quick action chips */}
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              {[
+                {label:"📅 reschedule",  act:()=>setScreen("schedule")},
+                {label:"+ add person",   act:()=>setAddingPerson(a=>!a)},
+                {label:"🔗 share link",  act:()=>setScreen("share")},
+                {label:"↗ web invite",  act:()=>setScreen("webinvite")},
+              ].map(a=>(
+                <button key={a.label} className="btn-soft" style={{fontSize:8}} onClick={a.act}>{a.label}</button>
+              ))}
+            </div>
+
+            {/* Attending list */}
+            <div className="card" style={{padding:"14px 16px"}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+                <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase"}}>attending · {people.length}</div>
+                <button className="btn-soft" style={{padding:"4px 10px",fontSize:"7.5px"}} onClick={()=>setAddingPerson(a=>!a)}>
+                  {addingPerson?"✕ cancel":"+ add person"}
+                </button>
+              </div>
+
+              {addingPerson&&(
+                <div className="fu" style={{display:"flex",gap:7,marginBottom:12}}>
+                  <input value={newPerson} onChange={e=>setNewPerson(e.target.value)}
+                    onKeyDown={e=>e.key==="Enter"&&addPerson()}
+                    placeholder="@username or phone"
+                    style={{flex:1,background:`rgba(245,243,250,0.9)`,border:`1px solid ${c.loganDeep}`,borderRadius:10,padding:"8px 12px",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:13,color:c.textMid}}/>
+                  <button onClick={addPerson} style={{padding:"8px 12px",background:c.loganDark,color:"white",border:"none",borderRadius:10,cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:8,letterSpacing:1,flexShrink:0}}>invite →</button>
+                </div>
+              )}
+
+              {people.map((p,i)=>(
+                <div key={p.name} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderBottom:i<people.length-1?`1px solid rgba(171,161,198,0.12)`:"none"}}>
+                  <div style={{width:7,height:7,borderRadius:"50%",background:p.dot,flexShrink:0}}/>
+                  <Av l={p.l} size={30}/>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div className="li" style={{fontSize:13,color:c.text}}>{p.name}</div>
+                    <div style={{display:"flex",gap:5,marginTop:3,alignItems:"center"}}>
+                      <div className="mono" style={{fontSize:7.5,color:c.textMuted}}>{p.status}</div>
+                      {p.role&&p.name!=="@you"&&<span className="pill" style={{background:`rgba(223,221,242,0.6)`,color:c.loganDark,fontSize:7}}>{p.role}</span>}
+                    </div>
+                  </div>
+                  {p.name!=="@you"&&(
+                    <div style={{display:"flex",flexDirection:"column",gap:4,alignItems:"flex-end"}}>
+                      <select defaultValue={p.role} onChange={e=>{setPeople(ps=>ps.map(x=>x.name===p.name?{...x,role:e.target.value}:x));}}
+                        style={{background:"rgba(223,221,242,0.5)",border:`1px solid rgba(171,161,198,0.3)`,borderRadius:7,padding:"3px 6px",fontFamily:"'DM Mono',monospace",fontSize:7,color:c.loganDark,cursor:"pointer"}}>
+                        <option value="collaborator">✎ collab</option>
+                        <option value="viewer">◎ viewer</option>
+                      </select>
+                      <button className="btn-danger" onClick={()=>removePerson(p)} style={{padding:"4px 9px",fontSize:7}}>remove</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Status toggle */}
+            <div className="card" style={{padding:"12px 16px"}}>
+              <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:8}}>plan status</div>
+              <div style={{display:"flex",gap:7}}>
+                {["saved","planned","done"].map(s=>(
+                  <button key={s} onClick={()=>changeStatus(s)}
+                    style={{flex:1,padding:"8px 4px",borderRadius:9,border:`1px solid ${status===s?c.loganDeep:"rgba(171,161,198,0.3)"}`,background:status===s?`rgba(123,111,168,0.1)`:"transparent",color:status===s?c.loganDark:c.textMuted,cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:7.5,letterSpacing:.5,transition:"all .15s"}}>
+                    {s==="saved"?"◎ saved":s==="planned"?"⊟ planned":"✓ done"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Rating (shows when done) */}
+            {status==="done"&&(
+              <div className="fu card" style={{padding:"12px 16px"}}>
+                <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:8}}>how was it?</div>
+                <div style={{display:"flex",gap:6}}>
+                  {[1,2,3,4,5].map(n=>(
+                    <button key={n} onClick={()=>saveRating(n)} style={{background:"none",border:"none",fontSize:22,cursor:"pointer",opacity:n<=rating?1:.2,transition:"opacity .15s"}}>★</button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Share link */}
+            <div style={{background:`rgba(223,221,242,0.3)`,border:`1px dashed rgba(171,161,198,0.4)`,borderRadius:12,padding:"10px 14px"}}>
+              <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:4}}>share link · sms sent</div>
+              <div className="mono" style={{fontSize:11,color:c.loganDark}}>roam.app/join/{idea?idea.slug:"ramen-mar14-k9x2"}</div>
+              <div className="mono" style={{fontSize:8,color:c.textMuted,marginTop:2}}>non-app users can rsvp in browser</div>
+            </div>
+
+            {/* Chat log of recent edits */}
+            {chatLog.length>0&&(
+              <div>
+                <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:8}}>recent edits</div>
+                {chatLog.map((m,i)=>(
+                  <div key={i} style={{display:"flex",justifyContent:m.role==="user"?"flex-end":"flex-start",marginBottom:6}}>
+                    <div style={{background:m.role==="user"?`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`:`rgba(223,221,242,0.5)`,color:m.role==="user"?"white":c.textMid,border:m.role==="bot"?`1px solid rgba(171,161,198,0.2)`:"none",borderRadius:m.role==="user"?"14px 14px 4px 14px":"4px 14px 14px 14px",padding:"8px 12px",maxWidth:"80%",fontFamily:"'DM Mono',monospace",fontSize:10.5,lineHeight:1.5}}>{m.text}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{height:4}}/>
+          </div>
+        )}
+
+        {tab==="ai data"&&(
+          <div style={{padding:"10px 18px 16px",display:"flex",flexDirection:"column",gap:8}}>
+            <div style={{padding:"9px 12px",background:`rgba(223,221,242,0.3)`,border:`1px dashed rgba(171,161,198,0.4)`,borderRadius:10}}>
+              <div className="mono" style={{fontSize:7.5,color:c.loganDeep,letterSpacing:1.5,textTransform:"uppercase"}}>✦ ai-suggested · tap edit to override</div>
+            </div>
+            {(()=>{
+              const ai = idea&&idea.ai_data;
+              const rows = ai ? [
+                {label:"activity type", val:ai.activity_type||"—", src:"groq ml", pill:"green"},
+                {label:"effort level",  val:ai.effort_level||"—",  src:"groq ml", pill:"green"},
+                {label:"context",       val:ai.context||"—",        src:"groq ml", pill:"green"},
+                {label:"location",      val:ai.location_suggestion?(ai.location_suggestion.name||"—"):"—", src:"places", pill:"logan"},
+                {label:"confidence",    val:ai.confidence?(Object.values(ai.confidence)[0]||"—").toString():"—", src:"groq ml", pill:"green"},
+              ] : [
+                {label:"activity type",   val:"🍽 dinner",                src:"fastapi ml", pill:"green"},
+                {label:"effort level",    val:"🟢 low — spontaneous",    src:"fastapi ml", pill:"green"},
+                {label:"context",         val:"👫 friends outing",        src:"fastapi ml", pill:"green"},
+                {label:"setting",         val:"🏠 indoor",                src:"fastapi ml", pill:"green"},
+                {label:"time of day",     val:"🌆 evening (6–9 pm)",      src:"claude",     pill:"logan"},
+                {label:"weather",         val:"☀️ not weather dependent", src:"fastapi ml", pill:"green"},
+                {label:"confidence",      val:"0.91",                     src:"fastapi ml", pill:"green"},
+              ];
+              return rows.map(f=>(
+                <div key={f.label} className="card" style={{padding:"10px 14px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                  <div>
+                    <div className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:1,marginBottom:2}}>{f.label}</div>
+                    <div className="mono" style={{fontSize:9.5,color:c.loganDark}}>{f.val}</div>
+                  </div>
+                  <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:4}}>
+                    <span className="pill" style={{background:f.pill==="green"?c.green:c.lavender,color:f.pill==="green"?c.greenDeep:c.loganDark}}>{f.src}</span>
+                    <button className="btn-soft" style={{padding:"3px 8px",fontSize:7}}>✎ edit</button>
+                  </div>
+                </div>
+              ));
+            })()}
+          </div>
+        )}
+
+        {tab==="notes"&&(
+          <div style={{padding:"10px 18px 16px",display:"flex",flexDirection:"column",gap:10}}>
+            <div className="card" style={{padding:"14px"}}>
+              <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:8}}>notes</div>
+              <textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={4} placeholder="add thoughts, links, or vibe..." style={{width:"100%",background:"none",border:"none",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:13,color:c.textMid,resize:"none",lineHeight:1.6}}/>
+            </div>
+            <div className="card" style={{padding:"14px"}}>
+              <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:8}}>tags</div>
+              <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
+                {(idea&&idea.tags&&idea.tags.length?idea.tags:["#ramen","#friends","#nyc","#evening","#foodie"]).map(t=>(
+                  <span key={t} className="pill" style={{background:`rgba(223,221,242,0.6)`,color:c.loganDark}}>{"#"===t[0]?t:"#"+t}</span>
+                ))}
+                <span className="pill" style={{background:"transparent",border:`1px dashed rgba(171,161,198,0.4)`,color:c.textMuted,cursor:"pointer"}}>+ add</span>
+              </div>
+            </div>
+            <div className="card" style={{padding:"14px"}}>
+              <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:8}}>saved link</div>
+              <input placeholder="https://..." style={{width:"100%",background:"none",border:"none",fontFamily:"'DM Mono',monospace",fontSize:11,color:c.textMid}}/>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Command bar — only on manage tab */}
+      {tab==="manage"&&(
+        <div style={{padding:"8px 18px 12px",borderTop:`1px solid rgba(171,161,198,0.16)`,background:`rgba(245,243,250,0.96)`,backdropFilter:"blur(16px)",position:"relative",zIndex:3}}>
+          <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:6}}>◌ manage this plan</div>
+          <div style={{display:"flex",gap:8,alignItems:"center",background:c.surface,border:`1px solid rgba(171,161,198,0.28)`,borderRadius:22,padding:"8px 10px 8px 16px",boxShadow:"0 2px 14px rgba(74,64,112,0.07)"}}>
+            <input value={chatVal} onChange={e=>setChatVal(e.target.value)}
+              onKeyDown={e=>e.key==="Enter"&&sendChat()}
+              placeholder={`"take @sam off"  ·  "change to 8pm"  ·  "cancel"`}
+              style={{flex:1,background:"none",border:"none",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:11.5,color:c.textMid}}/>
+            <div onClick={sendChat}
+              style={{width:32,height:32,background:`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0,boxShadow:`0 3px 10px rgba(74,64,112,0.28)`}}>
+              <span style={{color:"white",fontSize:13}}>↑</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <TabBar screen="plans" setScreen={setScreen}/>
+    </div>
+  );
+};
+
+// ── SCREEN: REEL INGEST ────────────────────────────────────────────────────
+const IngestScreen = ({setScreen,setActiveIdea}) => {
+  const [phase,setPhase] = useState("idle");
+  const [url,setUrl] = useState("");
+  const [createdIdea,setCreatedIdea] = useState(null);
+  const stopPollRef = useRef(null);
+
+  useEffect(()=>{ return ()=>{ if(stopPollRef.current) stopPollRef.current(); }; },[]);
+
+  const start = () => {
+    if(!url.trim())return;
+    if (window.__RL.isLive()) {
+      setPhase("fetching");
+      window.__RL.submitReel(url, (jobId)=>{
+        if (!jobId) { setPhase("idle"); return; }
+        const stop = window.__RL.pollJob(jobId, (job)=>{
+          if (job.status==="processing") setPhase("ml");
+          if (job.status==="done") {
+            setPhase("done");
+            if (job.idea_id) {
+              window.__RL.getIdea(job.idea_id, (idea)=>{
+                if (idea) {
+                  setCreatedIdea(idea);
+                  window.__RL.setActiveIdeaId(idea.id);
+                  setActiveIdea && setActiveIdea(idea);
+                }
+              });
+            }
+          }
+          if (job.status==="failed") { setPhase("idle"); window.__RL.toast("ingest failed: "+(job.error||"unknown"), "error"); }
+        });
+        stopPollRef.current = stop;
+      });
+    } else {
+      setPhase("fetching");
+      setTimeout(()=>setPhase("ml"),1600);
+      setTimeout(()=>setPhase("geocode"),3000);
+      setTimeout(()=>setPhase("done"),4200);
+    }
+  };
+  const pipelineSteps = [
+    {label:"fetching reel metadata & caption",done:["ml","geocode","done"].includes(phase),active:phase==="fetching"},
+    {label:"groq vision — classifying content",done:["geocode","done"].includes(phase),active:phase==="ml"},
+    {label:"google places — geocoding location",done:phase==="done",active:phase==="geocode"},
+    {label:"saving pin + ml suggestions",done:phase==="done",active:phase==="geocode"},
+  ];
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <BackHeader label="ingest reel" onBack={()=>setScreen("home")}/>
+      <div style={{flex:1,overflowY:"auto",padding:"0 18px 16px",display:"flex",flexDirection:"column",gap:12,position:"relative",zIndex:2}}>
+        <div style={{margin:"0 0 4px"}}>
+          <div className="si" style={{fontSize:22,color:c.text,marginBottom:4}}>drop a reel 🎬</div>
+          <div className="mono" style={{fontSize:8.5,color:c.textMuted,letterSpacing:1,lineHeight:1.7}}>paste a tiktok or instagram link —<br/>ai extracts the idea automatically</div>
+        </div>
+
+        <div style={{display:"flex",gap:8,alignItems:"center",background:c.surface,border:`1px solid rgba(171,161,198,0.28)`,borderRadius:22,padding:"8px 10px 8px 16px",boxShadow:"0 2px 14px rgba(74,64,112,0.07)"}}>
+          <input value={url} onChange={e=>setUrl(e.target.value)} disabled={phase!=="idle"} placeholder="https://www.tiktok.com/@user/video/..." style={{flex:1,background:"none",border:"none",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:12,color:c.textMid}}/>
+          <div onClick={start} style={{width:32,height:32,background:phase!=="idle"?c.lavenderDeep:`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",cursor:phase!=="idle"?"default":"pointer",flexShrink:0,transition:"background .3s"}}>
+            <span style={{color:"white",fontSize:13}}>{phase!=="idle"?"◌":"↑"}</span>
+          </div>
+        </div>
+
+        {phase!=="idle"&&(
+          <div className="card fu" style={{padding:"14px 16px"}}>
+            <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:10}}>pipeline</div>
+            {pipelineSteps.map((s,i)=>(
+              <div key={i} style={{display:"flex",alignItems:"center",gap:10,padding:"8px 0",borderBottom:i<pipelineSteps.length-1?`1px solid rgba(171,161,198,0.1)`:"none"}}>
+                <div style={{width:16,height:16,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+                  {s.done?<span style={{fontSize:11,color:c.greenDot}}>✓</span>:s.active?<span className="spin mono" style={{fontSize:11,color:c.loganDeep}}>◌</span>:<div style={{width:5,height:5,borderRadius:"50%",background:"rgba(171,161,198,0.4)"}}/>}
+                </div>
+                <span className="mono" style={{fontSize:8.5,color:s.done?c.greenDot:s.active?c.loganDeep:c.textMuted,transition:"color .3s"}}>{s.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {phase==="done"&&(
+          <>
+            <div className="fu d1 card" style={{padding:"16px",background:`linear-gradient(145deg,rgba(223,221,242,0.6),rgba(250,220,228,0.35))`,borderRadius:16}}>
+              <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:10}}>◈ idea created from reel</div>
+              <div className="si" style={{fontSize:20,color:c.text,marginBottom:8}}>{createdIdea?window.__RL.fmt.emoji(createdIdea)+" "+createdIdea.title:"🍜 Authentic ramen spot — LES"}</div>
+              {(createdIdea ? [
+                ["source","reel · just now"],
+                ["location",createdIdea.location_name||"—"],
+                ["type",createdIdea.ai_data?(createdIdea.ai_data.activity_type||"—"):"—"],
+                ["tags",(createdIdea.tags||[]).join(" ")||"—"],
+              ] : [
+                ["source","tiktok reel · just now"],["location","lower east side, nyc  87%"],
+                ["type","🍽 dinner · low effort"],["tags","#ramen #nyc #foodie"],
+              ]).map(([k,v])=>(
+                <div key={k} style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:`1px solid rgba(171,161,198,0.12)`}}>
+                  <span className="mono" style={{fontSize:8.5,color:c.textMuted}}>{k}</span>
+                  <span className="mono" style={{fontSize:9,color:c.loganDark}}>{v}</span>
+                </div>
+              ))}
+              <button className="btn-main" style={{marginTop:14,padding:"11px 0",fontSize:9}} onClick={()=>setScreen("detail")}>view idea →</button>
+            </div>
+            <div style={{background:`rgba(223,221,242,0.3)`,border:`1px dashed rgba(171,161,198,0.4)`,borderRadius:12,padding:"10px 14px"}}>
+              <div className="mono" style={{fontSize:7,color:c.loganDeep,letterSpacing:1.5,textTransform:"uppercase",marginBottom:3}}>◎ automated bot flow</div>
+              <div className="li" style={{fontSize:12,color:c.textMid,lineHeight:1.5}}>dm the bot your link → webhook triggers → auto-ingested. no paste needed.</div>
+            </div>
+          </>
+        )}
+
+        {phase==="idle"&&(
+          <div style={{background:`rgba(250,220,228,0.25)`,border:`1px solid rgba(242,184,203,0.4)`,borderRadius:14,padding:"14px"}}>
+            <div className="mono" style={{fontSize:7,color:c.pinkDeep,letterSpacing:1.5,textTransform:"uppercase",marginBottom:8}}>◈ what ai extracts</div>
+            {["title & description","activity type + effort level","location (google places)","suggested tags","indoor / outdoor · time of day"].map(f=>(
+              <div key={f} style={{display:"flex",gap:8,alignItems:"center",marginBottom:6}}>
+                <span style={{fontSize:9,color:c.pinkDeep}}>◈</span>
+                <span className="mono" style={{fontSize:8.5,color:c.textMid}}>{f}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <TabBar screen="home" setScreen={setScreen}/>
+    </div>
+  );
+};
+
+// ── SCREEN: SCHEDULE ───────────────────────────────────────────────────────
+const ScheduleScreen = ({setScreen,activeIdea}) => {
+  const [pref,setPref] = useState("any");
+  const [dur,setDur] = useState(120);
+  const [loading,setLoading] = useState(false);
+  const [slots,setSlots] = useState([]);
+  const [picked,setPicked] = useState(null);
+  const [booking,setBooking] = useState(false);
+
+  const STUB_SLOTS = [
+    {day:"Saturday",date:"Mar 14",time:"7:00 – 9:00 PM",score:92,note:"everyone's free 🎉",icon:"🌆",datetime:null,calendar_link:null},
+    {day:"Sunday",  date:"Mar 15",time:"2:00 – 4:00 PM", score:85,note:"you're free",      icon:"☀️",datetime:null,calendar_link:null},
+    {day:"Friday",  date:"Mar 20",time:"6:30 – 8:30 PM", score:78,note:"alex is free too", icon:"🌙",datetime:null,calendar_link:null},
+    {day:"Saturday",date:"Mar 21",time:"12:00 – 2:00 PM",score:71,note:"you're free",      icon:"🌤",datetime:null,calendar_link:null},
+  ];
+
+  // Map UI pref labels to API-accepted values ('any'|'weekend'|'weekday')
+  const apiPref = (p) => {
+    if (p==="weekend") return "weekend";
+    if (p==="weekday"||p==="morning"||p==="afternoon") return "weekday";
+    return "any"; // 'any', 'evening' → any
+  };
+
+  const find = () => {
+    setLoading(true); setSlots([]); setPicked(null);
+    if (window.__RL.isLive()) {
+      const ideaId = window.__RL.getActiveIdeaId();
+      if (!ideaId) { setLoading(false); setSlots(STUB_SLOTS); return; }
+      window.__RL.getSlots(ideaId, apiPref(pref), dur, (liveSlots)=>{
+        setLoading(false);
+        if (liveSlots && liveSlots.length) {
+          setSlots(liveSlots.map(s=>({
+            day: new Date(s.datetime).toLocaleDateString("en-US",{weekday:"long"}),
+            date: new Date(s.datetime).toLocaleDateString("en-US",{month:"short",day:"numeric"}),
+            time: new Date(s.datetime).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}),
+            score: Math.round(s.score)||80,
+            note: s.note||"",
+            icon: s.icon||"📅",
+            datetime: s.datetime,
+            calendar_link: s.calendar_link||null,
+          })));
+        } else {
+          setSlots(STUB_SLOTS);
+        }
+      });
+    } else {
+      setTimeout(()=>{
+        setLoading(false);
+        setSlots(STUB_SLOTS);
+      },1800);
+    }
+  };
+
+  const lock = () => {
+    if (picked===null) return;
+    const s = slots[picked];
+    if (window.__RL.isLive() && s.datetime) {
+      setBooking(true);
+      window.__RL.bookSlot(window.__RL.getActiveIdeaId(), s.datetime, (r)=>{
+        setBooking(false);
+        if (r && r.add_to_cal_link) {
+          window.open(r.add_to_cal_link, "_blank", "noopener,noreferrer");
+        } else if (s.calendar_link) {
+          window.open(s.calendar_link, "_blank", "noopener,noreferrer");
+        }
+        setScreen("share");
+      });
+    } else {
+      setScreen("share");
+    }
+  };
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <BackHeader label="schedule" onBack={()=>setScreen("detail")}/>
+      <div style={{flex:1,overflowY:"auto",padding:"0 18px 16px",display:"flex",flexDirection:"column",gap:10,position:"relative",zIndex:2}}>
+        <div className="si" style={{fontSize:22,color:c.text,marginBottom:2}}>find a time 📅</div>
+        <div className="mono" style={{fontSize:8.5,color:c.textMuted,letterSpacing:.5,marginBottom:4}}>ramen bar crawl · @alex @sam</div>
+
+        <div className="card" style={{padding:"14px 16px"}}>
+          <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:10}}>preferences</div>
+          <div style={{marginBottom:10}}>
+            <div className="mono" style={{fontSize:8,color:c.textMuted,marginBottom:6}}>time of day</div>
+            <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
+              {["any","weekday","weekend","morning","afternoon","evening"].map(p=>(
+                <button key={p} onClick={()=>setPref(p)} style={{padding:"5px 10px",borderRadius:20,border:`1px solid ${pref===p?c.loganDeep:"rgba(171,161,198,0.3)"}`,background:pref===p?`rgba(123,111,168,0.12)`:"transparent",color:pref===p?c.loganDark:c.textMuted,cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:8,letterSpacing:.5}}>{p}</button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="mono" style={{fontSize:8,color:c.textMuted,marginBottom:6}}>duration</div>
+            <div style={{display:"flex",gap:5}}>
+              {[60,90,120,180].map(d=>(
+                <button key={d} onClick={()=>setDur(d)} style={{flex:1,padding:"5px 0",borderRadius:8,border:`1px solid ${dur===d?c.loganDeep:"rgba(171,161,198,0.3)"}`,background:dur===d?`rgba(123,111,168,0.12)`:"transparent",color:dur===d?c.loganDark:c.textMuted,cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:8}}>{d}m</button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="card" style={{padding:"14px 16px"}}>
+          <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:10}}>friends</div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {["Alex","Sam"].map(n=>(
+              <div key={n} style={{display:"flex",alignItems:"center",gap:6,background:`rgba(223,221,242,0.35)`,border:`1px solid rgba(171,161,198,0.3)`,borderRadius:20,padding:"5px 10px"}}>
+                <Av l={n[0]} size={18} i={0}/>
+                <span className="mono" style={{fontSize:8.5,color:c.loganDark}}>@{n.toLowerCase()}</span>
+                <div style={{width:5,height:5,borderRadius:"50%",background:c.greenDot}}/>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <button className="btn-main" onClick={find}>
+          {loading?<><span className="spin">◌</span>&nbsp; finding slots...</>:"◌ find free slots →"}
+        </button>
+
+        {slots.length>0&&(
+          <>
+            <div className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:2,textTransform:"uppercase"}}>top slots — next 7 days</div>
+            {slots.map((s,i)=>(
+              <div key={i} onClick={()=>setPicked(i)}
+                className={`fu d${i+1}`}
+                style={{background:picked===i?`linear-gradient(140deg,rgba(223,221,242,0.8),rgba(250,220,228,0.5))`:c.surface,border:`1px solid ${picked===i?c.loganDeep:"rgba(171,161,198,0.2)"}`,borderRadius:14,padding:"13px 14px",cursor:"pointer",transition:"all .2s",display:"flex",alignItems:"center",gap:12}}>
+                <div style={{fontSize:22,flexShrink:0}}>{s.icon}</div>
+                <div style={{flex:1}}>
+                  <div className="li" style={{fontSize:14,color:c.text}}>{s.day} {s.date}</div>
+                  <div className="mono" style={{fontSize:9,color:c.textMid,marginTop:2}}>◷ {s.time}</div>
+                  <div className="mono" style={{fontSize:8,color:c.greenDot,marginTop:3}}>{s.note}</div>
+                </div>
+                <div style={{background:picked===i?c.loganDark:"rgba(223,221,242,0.6)",borderRadius:8,padding:"4px 8px"}}>
+                  <span className="mono" style={{fontSize:9,color:picked===i?"white":c.loganDark,fontWeight:500}}>{s.score}</span>
+                </div>
+              </div>
+            ))}
+            {picked!==null&&(
+              <button className="btn-green" style={{width:"100%"}} onClick={lock} disabled={booking}>
+                {booking?<span className="spin">◌</span>:`lock in ${slots[picked].day} ${slots[picked].time} →`}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      <TabBar screen="plans" setScreen={setScreen}/>
+    </div>
+  );
+};
+
+// ── SCREEN: SHARE ──────────────────────────────────────────────────────────
+const ShareScreen = ({setScreen,activeIdea}) => {
+  const [people,setPeople] = useState([
+    {l:"A",name:"@you",status:"organizer",dot:c.loganDeep,id:null},
+    {l:"J",name:"@alex",status:"accepted",dot:c.greenDot,id:null},
+    {l:"S",name:"@sam",status:"pending",dot:c.textMuted,id:null},
+  ]);
+  const [idea,setIdea] = useState(activeIdea||null);
+  const [input,setInput] = useState("");
+  const [role,setRole] = useState("collaborator");
+  const [sent,setSent] = useState(false);
+  const [chatLog,setChatLog] = useState([]);
+  const [chatVal,setChatVal] = useState("");
+
+  useEffect(()=>{
+    if (!window.__RL.isLive()) return;
+    const ideaId = window.__RL.getActiveIdeaId();
+    if (!ideaId) return;
+    window.__RL.getIdea(ideaId, (liveIdea)=>{ if (liveIdea) setIdea(liveIdea); });
+    window.__RL.listInvites(ideaId, (invs)=>{
+      if (!invs) return;
+      const mapped = invs.map(inv=>{
+        const name = inv.user ? ("@"+inv.user.username) : (inv.guest_display_name ? "Guest: "+inv.guest_display_name : "Guest");
+        const l = (inv.user && inv.user.username) ? inv.user.username[0].toUpperCase() : (inv.guest_display_name||"?")[0].toUpperCase();
+        return { l, name, status: inv.rsvp_status, dot: inv.rsvp_status==="accepted"?c.greenDot:inv.rsvp_status==="declined"?c.pinkDeep:c.textMuted, id: inv.id, ideaId: inv.idea_id };
+      });
+      setPeople([{l:"A",name:"@you",status:"organizer",dot:c.loganDeep,id:null},...mapped]);
+    });
+  },[]);
+
+  const invite = () => {
+    if(!input.trim())return;
+    const handle = input.startsWith("@")?input:`@${input}`;
+    if (window.__RL.isLive()) {
+      window.__RL.addInvite(window.__RL.getActiveIdeaId(), handle.replace(/^@/,""), (inv)=>{
+        if (inv) {
+          setPeople(p=>[...p,{l:handle[1].toUpperCase(),name:handle,status:"invite sent",dot:c.pinkDeep,id:inv.id,ideaId:inv.idea_id}]);
+        }
+      });
+    } else {
+      setPeople(p=>[...p,{l:handle.replace("@","")[0].toUpperCase(),name:handle,status:"invite sent",dot:c.pinkDeep,id:null}]);
+    }
+    setInput(""); setSent(true); setTimeout(()=>setSent(false),2000);
+  };
+
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <BackHeader label="share & invite" onBack={()=>setScreen("schedule")}/>
+      <div style={{flex:1,overflowY:"auto",padding:"0 18px 16px",display:"flex",flexDirection:"column",gap:10,position:"relative",zIndex:2}}>
+        {/* Plan header */}
+        <div style={{borderRadius:16,background:`linear-gradient(140deg,${c.lavender},${c.pink})`,padding:"14px 16px",position:"relative",overflow:"hidden"}}>
+          <DotGrid op={0.18}/>
+          <div style={{position:"relative",zIndex:1}}>
+            <div className="si" style={{fontSize:20,color:c.text,marginBottom:3}}>
+              {idea ? window.__RL.fmt.emoji(idea)+" "+safeStr(idea.title,"Untitled") : "🍜 Ramen bar crawl"}
+            </div>
+            <div className="mono" style={{fontSize:9.5,color:c.loganDark}}>
+              {idea&&idea.confirmed_datetime ? window.__RL.fmt.date(idea.confirmed_datetime) : "sat mar 14 · 7:00 pm"}
+            </div>
+          </div>
+        </div>
+
+        {/* Attending */}
+        <div className="card" style={{padding:"14px 16px"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+            <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase"}}>attending</div>
+            <button className="btn-soft" style={{padding:"4px 10px",fontSize:"7.5px"}}>+ invite</button>
+          </div>
+          {people.map((p,i)=>(
+            <div key={p.name} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderBottom:i<people.length-1?`1px solid rgba(171,161,198,0.12)`:"none"}}>
+              <div style={{width:7,height:7,borderRadius:"50%",background:p.dot,flexShrink:0}}/>
+              <Av l={p.l} size={28}/>
+              <div style={{flex:1}}>
+                <div className="li" style={{fontSize:13,color:c.text}}>{p.name}</div>
+                <div className="mono" style={{fontSize:8,color:c.textMuted,marginTop:1}}>{p.status}</div>
+              </div>
+              {p.name!=="@you"&&<button className="btn-danger" onClick={()=>{
+                if(window.__RL.isLive()&&p.id){
+                  window.__RL.removeInvite(p.ideaId||window.__RL.getActiveIdeaId(),p.id,()=>{setPeople(pr=>pr.filter(x=>x.id!==p.id));});
+                }else{setPeople(pr=>pr.filter(x=>x.name!==p.name));}
+              }}>remove</button>}
+            </div>
+          ))}
+        </div>
+
+        {/* Invite by username */}
+        <div className="card" style={{padding:"14px 16px"}}>
+          <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:10}}>invite by username</div>
+          <div style={{display:"flex",gap:8,marginBottom:8}}>
+            <div style={{flex:1,background:`rgba(245,243,250,0.8)`,border:`1px solid rgba(171,161,198,0.25)`,borderRadius:10,padding:"9px 14px"}}>
+              <input value={input} onChange={e=>setInput(e.target.value)} placeholder="@username" style={{width:"100%",background:"none",border:"none",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:13,color:c.textMid}}/>
+            </div>
+          </div>
+          <div style={{display:"flex",gap:6,marginBottom:10}}>
+            {["collaborator","viewer"].map(r=>(
+              <button key={r} onClick={()=>setRole(r)} style={{flex:1,padding:"7px",borderRadius:9,border:`1px solid ${role===r?c.loganDeep:"rgba(171,161,198,0.3)"}`,background:role===r?`rgba(123,111,168,0.12)`:"transparent",color:role===r?c.loganDark:c.textMuted,cursor:"pointer",fontFamily:"'DM Mono',monospace",fontSize:8,letterSpacing:.5}}>
+                {r==="collaborator"?"✎ collaborator":"◎ viewer"}
+              </button>
+            ))}
+          </div>
+          <button className="btn-main" onClick={invite}>{sent?"✓ invite sent!":"send invite →"}</button>
+        </div>
+
+        {/* Share link */}
+        <div style={{background:`rgba(223,221,242,0.3)`,border:`1px dashed rgba(171,161,198,0.4)`,borderRadius:14,padding:"12px 14px"}}>
+          <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:4}}>share link · sms sent</div>
+          <div className="mono" style={{fontSize:11,color:c.loganDark}}>roam.app/join/{idea?idea.slug:"ramen-mar14-k9x2"}</div>
+          <div className="mono" style={{fontSize:8,color:c.textMuted,marginTop:3}}>non-app users can rsvp in browser</div>
+        </div>
+
+        {chatLog.length>0&&(
+          <div>
+            <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:8}}>recent edits</div>
+            {chatLog.map((m,i)=>(
+              <div key={i} style={{display:"flex",justifyContent:m.role==="user"?"flex-end":"flex-start",marginBottom:7}}>
+                <div style={{background:m.role==="user"?`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`:`rgba(223,221,242,0.5)`,color:m.role==="user"?"white":c.textMid,border:m.role==="bot"?`1px solid rgba(171,161,198,0.25)`:"none",borderRadius:m.role==="user"?"14px 14px 4px 14px":"4px 14px 14px 14px",padding:"8px 12px",maxWidth:"80%",fontFamily:"'DM Mono',monospace",fontSize:10.5,lineHeight:1.5}}>{m.text}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div style={{padding:"8px 18px 12px",borderTop:`1px solid rgba(171,161,198,0.16)`,background:`rgba(245,243,250,0.96)`,backdropFilter:"blur(16px)",position:"relative",zIndex:3}}>
+        <div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:6}}>◌ manage this plan</div>
+        <div style={{display:"flex",gap:8,alignItems:"center",background:c.surface,border:`1px solid rgba(171,161,198,0.28)`,borderRadius:22,padding:"8px 10px 8px 16px"}}>
+          <input value={chatVal} onChange={e=>setChatVal(e.target.value)} placeholder={`"take @sam off" or "change to 8pm"`} style={{flex:1,background:"none",border:"none",fontFamily:"'Lora',serif",fontStyle:"italic",fontSize:12,color:c.textMid}}/>
+          <div onClick={()=>{if(!chatVal.trim())return;setChatLog(l=>[...l,{role:"user",text:chatVal},{role:"bot",text:"got it, updating the plan..."}]);setChatVal("");}} style={{width:32,height:32,background:`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",flexShrink:0}}>
+            <span style={{color:"white",fontSize:13}}>↑</span>
+          </div>
+        </div>
+      </div>
+      <TabBar screen="plans" setScreen={setScreen}/>
+    </div>
+  );
+};
+
+// ── SCREEN: PLANS ──────────────────────────────────────────────────────────
+const PlansScreen = ({setScreen,setActiveIdea}) => {
+  const [tab,setTab] = useState("upcoming");
+  const STUB_UPCOMING=[
+    {id:null,emoji:"🍜",name:"Ramen bar crawl",month:"MAR",day:"14",time:"7:00 pm",who:["A","J"],accent:c.lavender,status:"confirmed"},
+    {id:null,emoji:"🏛",name:"MET Museum",month:"MAR",day:"20",time:"2:00 pm",who:["A"],accent:c.pink,status:"1 pending"},
+    {id:null,emoji:"🧗",name:"Brooklyn Boulders",month:"MAR",day:"22",time:"noon",who:["A","T","S"],accent:c.lavender,status:"confirmed"},
+  ];
+  const STUB_PAST=[
+    {id:null,emoji:"🌅",name:"Rooftop cocktails",month:"FEB",day:"28",who:["A","J"],rating:"★★★★★"},
+    {id:null,emoji:"🎭",name:"Comedy Cellar",month:"FEB",day:"21",who:["A","T","S"],rating:"★★★★☆"},
+    {id:null,emoji:"🍕",name:"Lucali Pizza",month:"FEB",day:"14",who:["A","J"],rating:"★★★★★"},
+  ];
+  const [liveIdeas,setLiveIdeas] = useState(null);
+
+  useEffect(()=>{
+    if (!window.__RL.isLive()) return;
+    window.__RL.listIdeas(ideas=>{ setLiveIdeas(ideas||[]); });
+  },[]);
+
+  const toCard = (idea) => {
+    const md = window.__RL.fmt.monDay(idea.confirmed_datetime||idea.created_at);
+    return {
+      id:idea.id, emoji:window.__RL.fmt.emoji(idea), name:safeStr(idea.title,"Untitled"),
+      month:md.month, day:md.day,
+      time:idea.confirmed_datetime?window.__RL.fmt.date(idea.confirmed_datetime):"tbd",
+      who:safeArr(idea.invitees).slice(0,3).map(inv=>((inv.identifier||"?")[0]||"?").toUpperCase()),
+      accent:idea.status==="planned"?c.pink:c.lavender,
+      status:idea.status||"saved",
+      rating:"★".repeat(Math.max(0,Math.min(5,idea.rating||0)))+"☆".repeat(5-Math.max(0,Math.min(5,idea.rating||0))),
+      _raw: idea, // carry raw for DetailScreen
+    };
+  };
+
+  const liveCards = liveIdeas ? liveIdeas.map(toCard) : null;
+  const upcoming = liveCards ? liveCards.filter(p=>p.status!=="done"&&p.status!=="cancelled") : STUB_UPCOMING;
+  const past     = liveCards ? liveCards.filter(p=>p.status==="done") : STUB_PAST;
+  const marked   = liveCards
+    ? liveCards.filter(p=>p.confirmed_datetime).map(p=>new Date(p.confirmed_datetime).getDate())
+    : [14,20,22];
+
+  const openIdea = (p) => {
+    if (p.id) {
+      window.__RL.setActiveIdeaId(p.id);
+      // Pass full _raw idea object if available, else a minimal shell that
+      // DetailScreen will replace once the real API fetch completes.
+      setActiveIdea && setActiveIdea(p._raw || {id:p.id, title:p.name, tags:[], invitees:[], status:p.status||"saved", ai_data:null});
+    }
+    setScreen("detail");
+  };
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <div style={{padding:"4px 24px 12px",position:"relative",zIndex:2}}>
+        <div className="si" style={{fontSize:26,color:c.text}}>plans</div>
+        <div className="mono" style={{fontSize:8,color:c.textMuted,letterSpacing:1,marginTop:1}}>march 2026</div>
+      </div>
+      <div style={{margin:"0 18px 14px",display:"flex",background:`rgba(223,221,242,0.4)`,borderRadius:12,padding:3,position:"relative",zIndex:2}}>
+        {["upcoming","past","calendar","map"].map(t=>(
+          <button key={t} className="tab-seg" onClick={()=>t==="map"?setScreen("map"):setTab(t)} style={{background:tab===t&&t!=="map"?c.surface:"none",color:tab===t&&t!=="map"?c.loganDark:c.textMuted,borderRadius:10,boxShadow:tab===t&&t!=="map"?"0 1px 6px rgba(74,64,112,0.1)":"none"}}>{t}</button>
+        ))}
+      </div>
+      <div style={{flex:1,overflowY:"auto",padding:"0 18px 16px",display:"flex",flexDirection:"column",gap:10,position:"relative",zIndex:2}}>
+        {/* Loading skeletons while live data fetches */}
+        {window.__RL.isLive()&&liveIdeas===null&&[0,1,2].map(i=><SkeletonCard key={i}/>)}
+
+        {/* Empty state */}
+        {window.__RL.isLive()&&liveIdeas!==null&&liveIdeas.length===0&&(
+          <EmptyState emoji="📋" title="no plans yet" sub="create your first plan from home"
+            action={()=>setScreen("newplan")} actionLabel="+ new plan"/>
+        )}
+
+        {tab==="upcoming"&&upcoming.map((p,i)=>(
+          <div key={p.id||i} className={`card fu d${i+1}`} style={{padding:"12px 14px",display:"flex",alignItems:"center",gap:12,borderLeft:`3px solid ${p.status==="confirmed"||p.status==="planned"?c.loganDeep:c.pinkDeep}`,cursor:"pointer"}} onClick={()=>openIdea(p)}>
+            <div style={{width:44,height:48,borderRadius:10,background:p.accent,border:`1px solid rgba(171,161,198,0.2)`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+              <div className="mono" style={{fontSize:6.5,color:c.textMid,letterSpacing:1.5,textTransform:"uppercase"}}>{p.month}</div>
+              <div className="s" style={{fontSize:20,color:c.loganDark,lineHeight:1.1}}>{p.day}</div>
+            </div>
+            <div style={{flex:1,minWidth:0}}>
+              <div className="li" style={{fontSize:14,color:c.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.emoji} {p.name}</div>
+              <div className="mono" style={{fontSize:8.5,color:c.textMuted,marginTop:2}}>◷ {p.time}</div>
+              <div style={{display:"flex",marginTop:6}}>{p.who.map((l,j)=><Av key={j} l={l} size={20} i={j}/>)}</div>
+            </div>
+            <span className="pill" style={{background:`rgba(223,221,242,0.6)`,color:c.loganDark,flexShrink:0}}>{p.status}</span>
+          </div>
+        ))}
+        {tab==="past"&&past.map((p,i)=>(
+          <div key={i} className={`card fu d${i+1}`} style={{padding:"12px 14px",display:"flex",alignItems:"center",gap:12,opacity:.88}}>
+            <div style={{width:44,height:48,borderRadius:10,background:c.lavender,border:`1px solid rgba(171,161,198,0.2)`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+              <div className="mono" style={{fontSize:6.5,color:c.textMid,letterSpacing:1.5,textTransform:"uppercase"}}>{p.month}</div>
+              <div className="s" style={{fontSize:20,color:c.loganDark,lineHeight:1.1}}>{p.day}</div>
+            </div>
+            <div style={{flex:1,minWidth:0}}>
+              <div className="li" style={{fontSize:14,color:c.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.emoji} {p.name}</div>
+              <div className="mono" style={{fontSize:11,color:c.loganDeep,marginTop:3}}>{p.rating}</div>
+              <div style={{display:"flex",marginTop:6}}>{p.who.map((l,j)=><Av key={j} l={l} size={20} i={j}/>)}</div>
+            </div>
+          </div>
+        ))}
+        {tab==="calendar"&&(
+          <div className="card fu" style={{padding:"16px"}}>
+            <div className="mono" style={{fontSize:8,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:14,textAlign:"center"}}>march 2026</div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2,marginBottom:10}}>
+              {["S","M","T","W","T","F","S"].map((d,i)=><div key={i} className="mono" style={{textAlign:"center",fontSize:8,color:c.textMuted,paddingBottom:6}}>{d}</div>)}
+              {Array.from({length:31},(_,i)=>i+1).map((d,i)=>(
+                <div key={i} onClick={()=>marked.includes(d)&&setScreen("detail")} style={{aspectRatio:"1",display:"flex",alignItems:"center",justifyContent:"center",borderRadius:"50%",background:marked.includes(d)?`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`:"none",cursor:marked.includes(d)?"pointer":"default"}}>
+                  <span className="mono" style={{fontSize:10,color:marked.includes(d)?"white":c.textMid}}>{d}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      <CommandBar placeholder="add an idea..." onTap={()=>setScreen("newplan")}/>
+      <TabBar screen="plans" setScreen={setScreen}/>
+    </div>
+  );
+};
+
+// ── SCREEN: MAP ────────────────────────────────────────────────────────────
+const MapScreen = ({setScreen,setActiveIdea}) => {
+  const [active,setActive] = useState(null);
+  const [livePins,setLivePins] = useState(null);
+
+  useEffect(()=>{
+    if (!window.__RL.isLive()) return;
+    window.__RL.listIdeas(ideas=>{
+      if (!ideas) { setLivePins([]); return; }
+      // Only ideas with lat/lng get a pin; map to percent coords relative to bounding box
+      const geo = safeArr(ideas).filter(idea=>idea.lat&&idea.lng);
+      if (!geo.length) { setLivePins([]); return; }
+      const lats = geo.map(i=>i.lat), lngs = geo.map(i=>i.lng);
+      const minLat=Math.min(...lats),maxLat=Math.max(...lats),minLng=Math.min(...lngs),maxLng=Math.max(...lngs);
+      const rangeX=maxLng-minLng||0.01, rangeY=maxLat-minLat||0.01;
+      setLivePins(geo.map((idea,idx)=>({
+        id:idea.id,
+        x: 10 + ((idea.lng-minLng)/rangeX)*80, // 10–90%
+        y: 10 + ((maxLat-idea.lat)/rangeY)*80, // 10–90% (inverted: north=top)
+        emoji:window.__RL.fmt.emoji(idea),
+        name:safeStr(idea.title,"Untitled"),
+        time:idea.confirmed_datetime?window.__RL.fmt.date(idea.confirmed_datetime):null,
+        status:idea.status||"saved",
+        _raw:idea,
+      })));
+    });
+  },[]);
+
+  const STUB_PINS=[
+    {id:1,x:52,y:48,emoji:"🍜",name:"Ramen bar crawl",time:"Sat 7 PM",status:"planned"},
+    {id:2,x:34,y:28,emoji:"🏛",name:"MET Museum",time:"Sun 2 PM",status:"planned"},
+    {id:3,x:62,y:68,emoji:"🧗",name:"Brooklyn Boulders",time:null,status:"saved"},
+    {id:4,x:45,y:56,emoji:"🌅",name:"Rooftop cocktails",time:"Fri 6 PM",status:"done"},
+    {id:5,x:40,y:38,emoji:"🎭",name:"Comedy Cellar",time:null,status:"saved"},
+  ];
+  const pins = livePins !== null ? livePins : STUB_PINS;
+  const curr = pins.find(p=>p.id===active);
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <BackHeader label="map view" onBack={()=>setScreen("plans")}/>
+      <div style={{flex:1,position:"relative",overflow:"hidden"}}>
+        {/* Pseudo map */}
+        <div style={{position:"absolute",inset:0,background:`linear-gradient(160deg,${c.lavender},${c.bg})`}}>
+          <svg width="100%" height="100%" style={{opacity:.4}}>
+            <defs><pattern id="mg" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0L0 0 0 50" fill="none" stroke={c.logan} strokeWidth=".7"/></pattern></defs>
+            <rect width="100%" height="100%" fill="url(#mg)"/>
+            <path d="M 15% 55% Q 30% 35% 55% 48% T 85% 42%" stroke={c.lavenderDeep} strokeWidth="20" fill="none" strokeLinecap="round" opacity=".7"/>
+            <path d="M 10% 65% Q 32% 58% 52% 68% T 92% 58%" stroke={c.lavenderDeep} strokeWidth="14" fill="none" strokeLinecap="round" opacity=".6"/>
+            <circle cx="30%" cy="30%" r="8" fill={c.lavender} stroke={c.logan} strokeWidth="1"/>
+            <circle cx="62%" cy="55%" r="6" fill={c.lavender} stroke={c.logan} strokeWidth="1"/>
+            <circle cx="78%" cy="25%" r="5" fill={c.lavender} stroke={c.logan} strokeWidth="1"/>
+          </svg>
+        </div>
+        {/* Pins */}
+        {pins.map(pin=>(
+          <div key={pin.id} onClick={()=>setActive(active===pin.id?null:pin.id)}
+            style={{position:"absolute",left:`${pin.x}%`,top:`${pin.y}%`,transform:"translate(-50%,-50%)",cursor:"pointer",zIndex:active===pin.id?10:5}}>
+            <div style={{width:active===pin.id?46:36,height:active===pin.id?46:36,borderRadius:"50%",background:active===pin.id?`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`:c.surface,border:`2px solid ${active===pin.id?c.loganDark:c.lavenderDeep}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:active===pin.id?"1.3rem":"1rem",boxShadow:active===pin.id?`0 4px 18px rgba(74,64,112,0.35)`:"0 2px 10px rgba(74,64,112,0.12)",transition:"all .2s"}}>
+              {pin.emoji}
+            </div>
+          </div>
+        ))}
+        {/* Loading overlay */}
+        {window.__RL.isLive()&&livePins===null&&(
+          <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(245,243,250,0.6)",zIndex:30}}>
+            <ScreenLoader label="loading pins..."/>
+          </div>
+        )}
+        {/* Empty state */}
+        {window.__RL.isLive()&&livePins!==null&&livePins.length===0&&(
+          <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",zIndex:30}}>
+            <EmptyState emoji="🗺️" title="no geo-tagged ideas" sub="add a location to your ideas to see them here"/>
+          </div>
+        )}
+        {/* Popup */}
+        {curr&&(
+          <div style={{position:"absolute",left:`${Math.min(Math.max(curr.x,15),80)}%`,top:`calc(${curr.y}% - 72px)`,transform:"translateX(-50%)",background:c.surface,border:`1px solid rgba(171,161,198,0.35)`,borderRadius:12,padding:"10px 14px",width:170,zIndex:20,boxShadow:"0 6px 24px rgba(74,64,112,0.18)"}}>
+            <div className="li" style={{fontSize:13,color:c.text,marginBottom:2}}>{curr.emoji} {curr.name}</div>
+            {curr.time&&<div className="mono" style={{fontSize:8.5,color:c.loganDark}}>◷ {curr.time}</div>}
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:6}}>
+              <span className="pill" style={{background:`rgba(223,221,242,0.6)`,color:c.loganDark}}>{curr.status}</span>
+              {curr._raw&&<button className="btn-soft" style={{padding:"3px 8px",fontSize:7}} onClick={()=>{
+                window.__RL.setActiveIdeaId(curr.id);
+                setActiveIdea&&setActiveIdea(curr._raw);
+                setScreen("detail");
+              }}>open →</button>}
+            </div>
+          </div>
+        )}
+        {/* Legend */}
+        <div style={{position:"absolute",bottom:12,right:12,background:`rgba(245,243,250,0.94)`,border:`1px solid rgba(171,161,198,0.25)`,borderRadius:12,padding:"8px 12px"}}>
+          {[{col:c.loganDeep,l:"planned"},{col:c.textMuted,l:"saved"},{col:c.greenDot,l:"done"}].map(({col,l})=>(
+            <div key={l} style={{display:"flex",alignItems:"center",gap:6,marginBottom:4}}>
+              <div style={{width:7,height:7,borderRadius:"50%",background:col}}/>
+              <span className="mono" style={{fontSize:7.5,color:c.textMuted}}>{l}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <TabBar screen="plans" setScreen={setScreen}/>
+    </div>
+  );
+};
+
+// ── SCREEN: INBOX ──────────────────────────────────────────────────────────
+const InboxScreen = ({setScreen}) => {
+  const STUB_NOTIFS = [
+    {id:null,icon:"◎",color:c.greenDot,text:"Alex accepted Ramen bar crawl",time:"2m ago",pill:"accepted",pillBg:c.green,pillC:c.loganDark,read:false},
+    {id:null,icon:"◈",color:c.pinkDeep,text:"Sam hasn't responded to Ramen bar crawl",time:"5m ago",pill:"pending",pillBg:c.pink,pillC:c.loganDark,read:false},
+    {id:null,icon:"✦",color:c.loganDeep,text:"AI enriched: Ramen bar crawl — effort: low, context: friends",time:"8m ago",pill:"ai",pillBg:c.lavender,pillC:c.loganDark,read:false},
+    {id:null,icon:"◷",color:c.loganDeep,text:"MET Museum is in 1 week",time:"1h ago",pill:"reminder",pillBg:c.lavender,pillC:c.loganDark,read:true},
+    {id:null,icon:"★",color:"#F5C842",text:"How was Rooftop cocktails?",time:"yesterday",pill:"rate it",pillBg:c.loganDark,pillC:"white",read:true},
+    {id:null,icon:"🎬",color:c.pinkDeep,text:"Reel ingested: new ramen spot saved to ideas",time:"2h ago",pill:"ingest",pillBg:c.pink,pillC:c.loganDark,read:true},
+  ];
+  const [notifs,setNotifs] = useState(STUB_NOTIFS);
+
+  useEffect(()=>{
+    if (!window.__RL.isLive()) return;
+    window.__RL.listNotifications((liveNotifs)=>{
+      if (!liveNotifs||!liveNotifs.length) return;
+      const typeMap = {
+        accepted:{icon:"◎",color:c.greenDot,pill:"accepted",pillBg:c.green,pillC:c.loganDark},
+        declined: {icon:"◈",color:c.pinkDeep,pill:"declined",pillBg:c.pink,pillC:c.loganDark},
+        task:     {icon:"✦",color:c.loganDeep,pill:"task",pillBg:c.lavender,pillC:c.loganDark},
+      };
+      setNotifs(liveNotifs.map(n=>{
+        const t = typeMap[n.type]||typeMap.task;
+        return {id:n.id,...t,text:safeStr(n.text,"notification"),time:window.__RL.fmt.ago(n.created_at),read:n.read,idea_id:n.idea_id||null};
+      }));
+    });
+  },[]);
+
+  const markRead = (n) => {
+    if (window.__RL.isLive() && n.id && !n.read) {
+      window.__RL.markNotifRead(n.id, ()=>{
+        setNotifs(ns=>ns.map(x=>x.id===n.id?{...x,read:true}:x));
+      });
+    } else if (!window.__RL.isLive()) {
+      setNotifs(ns=>ns.map(x=>x===n?{...x,read:true}:x));
+    }
+    // Only navigate to detail if notification is linked to an idea
+    if (n.idea_id || (!window.__RL.isLive() && n.id===null)) {
+      if (window.__RL.isLive() && n.idea_id) window.__RL.setActiveIdeaId(n.idea_id);
+      setScreen("detail");
+    }
+  };
+
+  const unread = notifs.filter(n=>!n.read).length;
+
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <div style={{padding:"4px 24px 14px",position:"relative",zIndex:2,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <div>
+          <div className="si" style={{fontSize:26,color:c.text}}>inbox</div>
+          <div className="mono" style={{fontSize:8,color:c.textMuted,letterSpacing:1,marginTop:1}}>{unread} unread</div>
+        </div>
+        {unread>0&&<button className="btn-soft" style={{fontSize:7.5}} onClick={()=>{
+          window.__RL.markAllRead(()=>setNotifs(ns=>ns.map(n=>({...n,read:true}))));
+          if(!window.__RL.isLive()) setNotifs(ns=>ns.map(n=>({...n,read:true})));
+        }}>mark all read</button>}
+      </div>
+      <div style={{flex:1,overflowY:"auto",padding:"0 18px 16px",display:"flex",flexDirection:"column",gap:8,position:"relative",zIndex:2}}>
+        {notifs.map((n,i)=>(
+          <div key={n.id||i} className={`card fu d${Math.min(i+1,6)}`}
+            style={{padding:"13px 14px",display:"flex",gap:12,alignItems:"flex-start",borderLeft:`3px solid ${n.read?"transparent":n.color}`,opacity:n.read?.78:1,cursor:"pointer"}}
+            onClick={()=>markRead(n)}>
+            <div style={{width:32,height:32,borderRadius:"50%",background:`rgba(223,221,242,0.5)`,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,fontSize:14,color:n.color}}>{n.icon}</div>
+            <div style={{flex:1}}>
+              <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:8,marginBottom:6}}>
+                <div className="li" style={{fontSize:13,color:c.text,lineHeight:1.4}}>{n.text}</div>
+                <span className="mono" style={{fontSize:7.5,color:c.textMuted,flexShrink:0,marginTop:2}}>{n.time}</span>
+              </div>
+              <span className="pill" style={{background:n.pillBg,color:n.pillC}}>{n.pill}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      <TabBar screen="inbox" setScreen={setScreen}/>
+    </div>
+  );
+};
+
+// ── SCREEN: PROFILE ────────────────────────────────────────────────────────
+const ProfileScreen = ({setScreen}) => {
+  const [user,setUser] = useState(null);
+  const [ideaCount,setIdeaCount] = useState(null);
+
+  useEffect(()=>{
+    if (!window.__RL.isLive()) return;
+    window.__RL.getMe(u=>setUser(u));
+    window.__RL.listIdeas(ideas=>setIdeaCount(ideas?ideas.length:null));
+  },[]);
+
+  const displayName = user ? safeStr(user.display_name||user.username,"Roamer") : "Arleen";
+  const initial = safeStr(displayName,"A")[0].toUpperCase();
+  const username = user ? "@"+safeStr(user.username,"me") : "@arleen";
+  const city = user ? safeStr(user.city,"") : "new york";
+
+  return (
+  <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+    <div style={{flex:1,overflowY:"auto",position:"relative",zIndex:2}}>
+      <div style={{margin:"4px 18px 0",borderRadius:20,background:`linear-gradient(140deg,${c.lavender},${c.pink})`,padding:"22px 20px 20px",position:"relative",overflow:"hidden"}}>
+        <DotGrid op={0.18}/>
+        <div style={{position:"relative",zIndex:1,display:"flex",gap:14,alignItems:"center"}}>
+          <div style={{width:58,height:58,borderRadius:"50%",background:`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`,border:"3px solid white",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,color:"white",fontFamily:"'DM Serif Display',serif",flexShrink:0}}>{initial}</div>
+          <div>
+            <div className="si" style={{fontSize:20,color:c.text}}>{displayName}</div>
+            <div className="mono" style={{fontSize:8,color:c.loganDeep,letterSpacing:1,marginTop:2}}>{username}{city?" · "+city:""}</div>
+            <div style={{display:"flex",gap:5,marginTop:8,flexWrap:"wrap"}}>
+              {["🗽 explorer","🍕 foodie","🎭 culture"].map(b=><span key={b} className="pill" style={{background:"rgba(255,255,255,0.65)",color:c.loganDark}}>{b}</span>)}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div style={{margin:"12px 18px 0",display:"flex",gap:10}}>
+        {[{val:ideaCount!==null?String(ideaCount):"17",label:"ideas saved"},{val:"12",label:"plans made"},{val:"6",label:"friends"}].map((s,i)=>(
+          <div key={i} className="card" style={{flex:1,padding:"12px 10px",textAlign:"center"}}>
+            <div className="s" style={{fontSize:24,color:c.loganDark}}>{s.val}</div>
+            <div className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:1,textTransform:"uppercase",marginTop:3}}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{margin:"14px 18px"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
+          <span className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:2,textTransform:"uppercase"}}>friends</span>
+          <span className="mono" style={{fontSize:7.5,color:c.loganDeep,letterSpacing:1}}>add +</span>
+        </div>
+        <div className="card" style={{padding:"4px 14px"}}>
+          {[{l:"J",name:"Alex",plans:8},{l:"S",name:"Sam",plans:6},{l:"T",name:"Tyler",plans:4}].map((f,i,arr)=>(
+            <div key={i} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderBottom:i<arr.length-1?`1px solid rgba(171,161,198,0.12)`:"none"}}>
+              <Av l={f.l} size={34}/>
+              <div style={{flex:1}}>
+                <div className="li" style={{fontSize:14,color:c.text}}>{f.name}</div>
+                <div className="mono" style={{fontSize:8,color:c.textMuted,marginTop:1}}>{f.plans} plans together</div>
+              </div>
+              <div style={{width:7,height:7,borderRadius:"50%",background:c.greenDot}}/>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{margin:"0 18px 20px"}}>
+        <div className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:10}}>connected</div>
+        <div className="card" style={{padding:"12px 14px",display:"flex",flexDirection:"column",gap:8}}>
+          {[{icon:"📅",label:"google calendar",status:"connected"},
+            {icon:"🔑",label:"firebase auth",status:"active"},
+            {icon:"🧠",label:"claude api",status:"active"},
+            {icon:"🗺",label:"google places",status:"active"}].map(i=>(
+            <div key={i.label} style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                <span style={{fontSize:13}}>{i.icon}</span>
+                <span className="mono" style={{fontSize:9,color:c.textMid}}>{i.label}</span>
+              </div>
+              <span className="pill" style={{background:c.green,color:c.greenDeep}}>{i.status}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+    <TabBar screen="profile" setScreen={setScreen}/>
+  </div>
+  );
+};
+
+// ── SCREEN: WEB INVITE ─────────────────────────────────────────────────────
+const WebInviteScreen = ({setScreen}) => {
+  const [rsvp,setRsvp] = useState(null);
+  const [invite,setInvite] = useState(null);
+  const [loadErr,setLoadErr] = useState(null);
+  const [submitting,setSubmitting] = useState(false);
+  const [slug,setSlug] = useState(null);
+
+  const loadInvite = useCallback((joinSlug)=>{
+    if (!window.__RL.isLive()) return;
+    if (!joinSlug) return;
+    setLoadErr(null);
+    window.__RL.live().join.get(joinSlug)
+      .then(data=>setInvite(data))
+      .catch(e=>setLoadErr(e.message||"couldn't load invite"));
+  },[]);
+
+  useEffect(()=>{
+    if (!window.__RL.isLive()) { setSlug("ramen-mar14-k9x2"); return; }
+    const ideaId = window.__RL.getActiveIdeaId();
+    if (!ideaId) { setLoadErr("Open a plan first"); return; }
+    window.__RL.getIdea(ideaId, (idea)=>{
+      if (!idea || !idea.slug) { setLoadErr("Plan has no share link"); return; }
+      setSlug(idea.slug);
+      loadInvite(idea.slug);
+    });
+  },[loadInvite]);
+
+  const doRsvp = (response) => {
+    if (window.__RL.isLive() && slug) {
+      setSubmitting(true);
+      window.__RL.live().join.rsvp(slug, {response})
+        .then(()=>{ setSubmitting(false); setRsvp(response); })
+        .catch(e=>{ setSubmitting(false); window.__RL.toast(e.message||"rsvp failed","error"); });
+    } else {
+      setRsvp(response);
+    }
+  };
+
+  // Resolve display data — use API field names: plan_datetime, organizer_username, attendees, task_for_viewer
+  const title   = invite ? safeStr(invite.title,"You're invited") : "🍜 Ramen bar crawl";
+  const when    = invite ? (invite.plan_datetime ? window.__RL.fmt.date(invite.plan_datetime) : "tbd") : "sat mar 14 · 7:00 pm";
+  const from    = invite ? "@"+(invite.organizer_username||invite.organizer_display_name||"organizer") : "@arleen";
+  const calLink = invite && invite.calendar_link ? invite.calendar_link : null;
+  const accepted= invite && invite.attendees && invite.attendees.length ? invite.attendees.map(a=>a.display_name) : ["alex"];
+  const task    = invite && invite.task_for_viewer ? invite.task_for_viewer : null;
+  const displaySlug = invite ? (invite.slug||slug||"") : (slug||"ramen-mar14-k9x2");
+
+  return (
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <div style={{background:"rgba(240,238,248,0.98)",padding:"10px 14px 8px",borderBottom:`1px solid rgba(171,161,198,0.2)`,position:"relative",zIndex:2}}>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <div style={{display:"flex",gap:4}}>{[c.pinkDeep,"#F5C842",c.greenDot].map((col,i)=><div key={i} style={{width:8,height:8,borderRadius:"50%",background:col,opacity:.7}}/>)}</div>
+          <div style={{flex:1,background:"rgba(255,255,255,0.8)",borderRadius:8,padding:"4px 10px",border:`1px solid rgba(171,161,198,0.25)`}}>
+            <span className="mono" style={{fontSize:9,color:c.textMuted}}>roam.app/join/{displaySlug}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Loading / error */}
+      {window.__RL.isLive()&&!invite&&!loadErr&&<ScreenLoader label="loading invite..."/>}
+      {loadErr&&<ErrorBanner msg={loadErr} onRetry={loadInvite}/>}
+
+      {(!window.__RL.isLive()||invite)&&(
+      <div style={{flex:1,overflowY:"auto",position:"relative",zIndex:2}}>
+        <div style={{background:`linear-gradient(150deg,${c.lavender},${c.pink})`,padding:"36px 28px 28px",position:"relative",overflow:"hidden"}}>
+          <DotGrid op={0.18}/>
+          <div style={{position:"relative",zIndex:1}}>
+            <div className="mono" style={{fontSize:7,color:c.loganDeep,letterSpacing:3,textTransform:"uppercase",marginBottom:10}}>you're invited</div>
+            <div className="si" style={{fontSize:28,color:c.text,lineHeight:1.1,marginBottom:6}}>{title}</div>
+            <div style={{display:"flex",gap:18,marginBottom:14}}>
+              <div><div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:1.5,textTransform:"uppercase",marginBottom:3}}>when</div><div className="mono" style={{fontSize:11,color:c.loganDark}}>{when}</div></div>
+              <div><div className="mono" style={{fontSize:7,color:c.textMuted,letterSpacing:1.5,textTransform:"uppercase",marginBottom:3}}>from</div><div className="mono" style={{fontSize:11,color:c.loganDark}}>{from}</div></div>
+            </div>
+            {accepted.length>0&&(
+              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                <div style={{display:"flex"}}>{accepted.slice(0,3).map((l,i)=><Av key={i} l={String(l)[0].toUpperCase()} size={26} i={i}/>)}</div>
+                <span className="mono" style={{fontSize:9,color:c.loganDark}}>{accepted[0]} already accepted</span>
+              </div>
+            )}
+          </div>
+        </div>
+        <div style={{padding:"22px 24px",display:"flex",flexDirection:"column",gap:16}}>
+          {task&&(
+            <div style={{background:`rgba(242,184,203,0.2)`,border:`1px solid rgba(242,184,203,0.5)`,borderRadius:12,padding:"12px 14px",display:"flex",gap:10,alignItems:"flex-start"}}>
+              <span style={{fontSize:16}}>◈</span>
+              <div>
+                <div className="mono" style={{fontSize:8,color:"#C0506A",letterSpacing:1.5,textTransform:"uppercase",marginBottom:3}}>you have a task</div>
+                <div className="li" style={{fontSize:13,color:c.text}}>{task}</div>
+              </div>
+            </div>
+          )}
+          {!rsvp?(
+            <div>
+              <div className="mono" style={{fontSize:8,color:c.textMuted,letterSpacing:2,textTransform:"uppercase",marginBottom:10}}>your rsvp</div>
+              <div style={{display:"flex",gap:10}}>
+                <button onClick={()=>doRsvp("yes")} disabled={submitting} className="btn-green" style={{flex:1}}>
+                  {submitting?<span className="spin">◌</span>:"✓ i'm in"}
+                </button>
+                <button onClick={()=>doRsvp("no")} disabled={submitting} className="btn-ghost" style={{flex:1,padding:"13px"}}>✕ can't go</button>
+              </div>
+            </div>
+          ):(
+            <div className="fu" style={{textAlign:"center",padding:"10px 0"}}>
+              {rsvp==="yes"?(
+                <div>
+                  <div style={{fontSize:32,marginBottom:8}}>🎉</div>
+                  <div className="si" style={{fontSize:20,color:c.text,marginBottom:4}}>you're going!</div>
+                  <div className="mono" style={{fontSize:9,color:c.textMuted,marginBottom:16}}>{from} has been notified</div>
+                  {calLink
+                    ? <a href={calLink} target="_blank" rel="noopener noreferrer" className="btn-main" style={{display:"block",textDecoration:"none",textAlign:"center",marginBottom:10,padding:"12px",borderRadius:13,fontSize:9,letterSpacing:2,color:"white",background:`linear-gradient(135deg,${c.loganDeep},${c.loganDark})`}}>📅 add to calendar</a>
+                    : <button className="btn-main" style={{marginBottom:10}}>📅 add to calendar</button>
+                  }
+                  <div style={{padding:"12px 14px",background:`rgba(223,221,242,0.3)`,border:`1px dashed rgba(171,161,198,0.4)`,borderRadius:12}}>
+                    <div className="mono" style={{fontSize:8,color:c.textMuted,marginBottom:4}}>want to manage this plan?</div>
+                    <div className="mono" style={{fontSize:9,color:c.loganDeep,cursor:"pointer"}} onClick={()=>setScreen("home")}>download roam →</div>
+                  </div>
+                </div>
+              ):(
+                <div>
+                  <div style={{fontSize:32,marginBottom:8}}>😔</div>
+                  <div className="si" style={{fontSize:20,color:c.text,marginBottom:4}}>maybe next time</div>
+                  <div className="mono" style={{fontSize:9,color:c.textMuted}}>{from} has been notified</div>
+                </div>
+              )}
+            </div>
+          )}
+          {!rsvp&&<div className="mono" style={{fontSize:8,color:c.textMuted,textAlign:"center",lineHeight:1.8}}>no account needed to respond.<br/><span style={{color:c.loganDeep,cursor:"pointer"}} onClick={()=>setScreen("home")}>get roam</span> to create your own plans.</div>}
+        </div>
+      </div>
+      )}
+    </div>
+  );
+};
+
+// ── SCREEN LABELS ──────────────────────────────────────────────────────────
+const allScreens = [
+  {id:"login",     label:"01 — login",          nav:"login"},
+  {id:"onboard",   label:"02 — setup",           nav:"onboard"},
+  {id:"home",      label:"03 — home",            nav:"home"},
+  {id:"newplan",   label:"04 — new plan · type a message →", nav:"newplan"},
+  {id:"detail",    label:"05 — manage plan · try removing someone or changing time →", nav:"detail"},
+  {id:"ingest",    label:"06 — ingest reel · paste a url →", nav:"ingest"},
+  {id:"schedule",  label:"07 — schedule · find slots →", nav:"schedule"},
+  {id:"share",     label:"08 — share · try removing someone →", nav:"share"},
+  {id:"plans",     label:"09 — plans · try calendar tab →", nav:"plans"},
+  {id:"map",       label:"10 — map view · tap pins →", nav:"map"},
+  {id:"inbox",     label:"11 — inbox",           nav:"inbox"},
+  {id:"profile",   label:"12 — profile",         nav:"profile"},
+  {id:"webinvite", label:"13 — web invite · try i'm in →", nav:"webinvite"},
+];
+
+// ── APP ────────────────────────────────────────────────────────────────────
+function App() {
+  const params = new URLSearchParams(window.location.search);
+  const mode = params.get("mode")==="live"?"live":"baseline";
+  const shell = params.get("shell")==="embedded"?"embedded":"preview";
+  const requestedScreen = params.get("screen");
+  const defaultScreen = allScreens.some(s=>s.id===requestedScreen)?requestedScreen:"login";
+  const [screen,setScreen] = useState(defaultScreen);
+  const [activeIdea,setActiveIdea] = useState(null);
+  const isWeb = screen==="webinvite";
+  const curr = allScreens.find(s=>s.id===screen)||allScreens[0];
+  const showPreview = shell==="preview";
+
+  useEffect(()=>{
+    window.__ROAM_MODE = mode;
+  },[mode]);
+
+  return (
+    <>
+      <style>{css}</style>
+      <div style={{minHeight:"100vh",background:showPreview?`radial-gradient(ellipse at 25% 15%,rgba(223,221,242,0.7) 0%,transparent 50%),radial-gradient(ellipse at 75% 85%,rgba(250,220,228,0.45) 0%,transparent 50%),#F5F3FA`:"#F5F3FA",display:"flex",flexDirection:"column",alignItems:showPreview?"center":"stretch",justifyContent:showPreview?"center":"flex-start",padding:showPreview?"40px 20px":"0"}}>
+
+        {showPreview&&<div style={{marginBottom:20,textAlign:"center"}}>
+          <div className="si" style={{fontSize:30,color:c.text}}>roam</div>
+          <div className="mono" style={{fontSize:7.5,color:c.textMuted,letterSpacing:4,textTransform:"uppercase",marginTop:3}}>full wireframe · spring 2026</div>
+        </div>}
+
+        {showPreview&&<div className="mono" style={{fontSize:8,color:c.loganDeep,letterSpacing:2,textTransform:"uppercase",marginBottom:12,textAlign:"center",minHeight:16}}>{curr.label}</div>}
+
+        <div style={{width:showPreview?375:"100vw",height:showPreview?790:"100vh",background:"#F5F3FA",borderRadius:showPreview?(isWeb?24:50):0,overflow:"hidden",boxShadow:showPreview?"0 50px 120px rgba(42,37,53,0.2),0 20px 40px rgba(42,37,53,0.08),inset 0 0 0 1px rgba(255,255,255,0.75)":"none",position:"relative",display:"flex",flexDirection:"column"}}>
+          <div style={{position:"absolute",inset:0,background:`radial-gradient(ellipse at 20% 8%,rgba(223,221,242,0.9) 0%,transparent 45%),radial-gradient(ellipse at 80% 92%,rgba(250,220,228,0.55) 0%,transparent 40%)`}}/>
+          <DotGrid op={0.22}/>
+          <div style={{position:"relative",zIndex:2,display:"flex",flexDirection:"column",height:"100%"}}>
+            {!isWeb&&screen!=="login"&&screen!=="onboard"&&<StatusBar/>}
+            <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+              {screen==="login"    &&<LoginScreen    setScreen={setScreen}/>}
+              {screen==="onboard"  &&<OnboardScreen  setScreen={setScreen}/>}
+              {screen==="home"     &&<HomeScreen      setScreen={setScreen} setActiveIdea={setActiveIdea}/>}
+              {screen==="newplan"  &&<NewPlanScreen   setScreen={setScreen} setActiveIdea={setActiveIdea}/>}
+              {screen==="detail"   &&<DetailScreen    setScreen={setScreen} activeIdea={activeIdea}/>}
+              {screen==="ingest"   &&<IngestScreen    setScreen={setScreen} setActiveIdea={setActiveIdea}/>}
+              {screen==="schedule" &&<ScheduleScreen  setScreen={setScreen} activeIdea={activeIdea}/>}
+              {screen==="share"    &&<ShareScreen     setScreen={setScreen} activeIdea={activeIdea}/>}
+              {screen==="plans"    &&<PlansScreen     setScreen={setScreen} setActiveIdea={setActiveIdea}/>}
+              {screen==="map"      &&<MapScreen       setScreen={setScreen} setActiveIdea={setActiveIdea}/>}
+              {screen==="inbox"    &&<InboxScreen     setScreen={setScreen}/>}
+              {screen==="profile"  &&<ProfileScreen   setScreen={setScreen}/>}
+              {screen==="webinvite"&&<WebInviteScreen setScreen={setScreen}/>}
+            </div>
+          </div>
+        </div>
+
+        {/* Nav buttons */}
+        {showPreview&&<div style={{marginTop:20,display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center",maxWidth:520}}>
+          {allScreens.map(s=>(
+            <button key={s.id} className="navbtn" onClick={()=>setScreen(s.id)} style={{color:screen===s.id?c.loganDark:c.textMuted,borderBottom:screen===s.id?`1.5px solid ${c.loganDark}`:"1px solid transparent"}}>
+              {s.nav}
+            </button>
+          ))}
+        </div>}
+
+        {showPreview&&<div className="mono" style={{marginTop:16,fontSize:7,color:c.textMuted,letterSpacing:1.5,textTransform:"uppercase",textAlign:"center",lineHeight:2}}>
+          roam · full wireframe · spring 2026<br/>
+          next.js + fastapi · firebase auth · claude api · google calendar · places api
+        </div>}
+      </div>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>

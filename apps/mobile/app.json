@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "name": "Roam",
+    "slug": "roam",
+    "scheme": "roam",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "backgroundColor": "#7c3aed"
+    },
+    "platforms": ["ios", "android"],
+    "ios": {
+      "bundleIdentifier": "app.getroam.mobile",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Roam uses your location to find nearby places for your plans.",
+        "NSCameraUsageDescription": "Roam uses your camera to add photos to plans.",
+        "NSPhotoLibraryUsageDescription": "Roam uses your photo library to add images to plans."
+      }
+    },
+    "android": {
+      "package": "app.getroam.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#7c3aed"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#7c3aed"
+        }
+      ],
+      "expo-location"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "YOUR_EAS_PROJECT_ID"
+      },
+      "router": {
+        "origin": false
+      }
+    }
+  }
+}

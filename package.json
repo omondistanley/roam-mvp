@@ -1,0 +1,25 @@
+{
+  "name": "roam-mvp",
+  "private": true,
+  "workspaces": [
+    "apps/mobile",
+    "apps/web",
+    "packages/types",
+    "packages/utils"
+  ],
+  "scripts": {
+    "build": "turbo run build",
+    "dev:api": "cd apps/api && uvicorn app.main:app --reload --port 8080",
+    "dev:mobile": "cd apps/mobile && expo start",
+    "dev:web": "cd apps/web && npm run dev",
+    "type-check": "turbo run type-check",
+    "lint": "turbo run lint"
+  },
+  "devDependencies": {
+    "turbo": "^2.0.0",
+    "typescript": "~5.4.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
